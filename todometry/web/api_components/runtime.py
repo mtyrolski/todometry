@@ -174,6 +174,7 @@ class _ProgressState:
     detail: str | None = None
     sub_current: int | None = None
     sub_total: int | None = None
+    unit: str | None = None
     lanes: dict[str, _ProgressLane] = field(default_factory=dict)
 
 
@@ -327,6 +328,7 @@ class ActivitySyncJob:
                 "detail": progress.detail,
                 "subCurrent": progress.sub_current,
                 "subTotal": progress.sub_total,
+                "unit": progress.unit,
                 "lanes": sorted(
                     progress.lanes.values(), key=lambda lane: lane["label"].casefold()
                 ),
@@ -361,6 +363,7 @@ class ActivitySyncJob:
                 progress.detail = detail
                 progress.sub_current = sub_current
                 progress.sub_total = sub_total
+                progress.unit = unit
                 return
 
             current = max(sub_current or 0, 0)
@@ -403,7 +406,9 @@ class ActivitySyncJob:
                     last_update, last_value = previous
                     elapsed = now - last_update
                     if (value == last_value and elapsed < 0.4) or (
-                        current != total and elapsed < 0.35
+                        value[:2] == last_value[:2]
+                        and current != total
+                        and elapsed < 0.35
                     ):
                         return
                 updates[lane_id] = (now, value)

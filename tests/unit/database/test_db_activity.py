@@ -187,27 +187,32 @@ def test_fetch_activity_adaptively_reports_verbose_window_detail(
 
 
 @patch.object(TodoistAPIClient, "request_json")
-def test_fetch_activity_range_reports_page_progress(mock_request_json, db_activity):
-    mock_request_json.return_value = {"results": [], "next_cursor": None}
-    progress_calls: list[tuple[str, int, int, str | None]] = []
+def test_recent_scan_reports_completed_pages_without_guessing_the_total(
+    mock_request_json, db_activity
+):
+    mock_request_json.side_effect = [
+        {"results": [event_payload("new")], "next_cursor": "older"},
+        {"results": [], "next_cursor": None},
+    ]
+    pages = []
     set_tqdm_progress_callback(
-        lambda desc, current, total, unit: progress_calls.append(
-            (desc, current, total, unit)
+        lambda _desc, current, total, unit, detail: pages.append(
+            (current, total, unit, detail)
         )
     )
     try:
-        getattr(db_activity, "_fetch_activity_range")(
+        db_activity.fetch_activity_incremental(
+            set(),
             date_from=datetime(2024, 1, 1, tzinfo=timezone.utc),
             date_to=datetime(2024, 1, 8, tzinfo=timezone.utc),
-            progress_desc="Fetching activity history",
         )
     finally:
         set_tqdm_progress_callback(None)
 
-    assert any(
-        desc == "Fetching activity history" and unit == "page" and current >= 1
-        for desc, current, _total, unit in progress_calls
-    )
+    assert [(current, total) for current, total, unit, _ in pages if unit == "page"] == [
+        (0, 0), (1, 0), (2, 2)
+    ]
+    assert "New events · 1" in pages[-1][3]
 
 
 @patch.object(TodoistAPIClient, "request_json")

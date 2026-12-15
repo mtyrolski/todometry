@@ -355,6 +355,26 @@ def normalize_activity_df(df_activity) -> pd.DataFrame:
     if not isinstance(df_activity, pd.DataFrame):
         return empty_activity_df()
 
+    # Published snapshots and the derived chart inputs are read-only. Check
+    # for legacy date columns before reusing a sorted UTC-naive index.
+    index = df_activity.index
+    dates = df_activity.get("date")
+    if (
+        isinstance(index, pd.DatetimeIndex)
+        and index.tz is None
+        and not index.hasnans
+        and index.is_monotonic_increasing
+        and (
+            dates is None
+            or (
+                isinstance(dates, pd.Series)
+                and dates.dtype == index.dtype
+                and index.equals(pd.DatetimeIndex(dates))
+            )
+        )
+    ):
+        return df_activity
+
     normalized = df_activity.copy()
     date_index = None
     date_column = normalized.get("date")
@@ -448,7 +468,11 @@ def extract_metrics_dict(
 
 def fig_to_dict(fig) -> dict[str, Any]:
     payload = pio.to_json(fig, validate=False, pretty=False)
-    return json.loads(payload or "{}")
+    figure = json.loads(payload or "{}")
+    # Both web plot renderers supply the theme. A Plotly template repeated
+    # across every figure and playback frame adds no chart information.
+    figure.get("layout", {}).pop("template", None)
+    return figure
 
 
 def _datetime_or_none(value: Any) -> datetime | None:

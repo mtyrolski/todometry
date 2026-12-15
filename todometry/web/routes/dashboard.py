@@ -167,6 +167,18 @@ async def hierarchy_playback(
     if snapshot is None:
         return {"error": "Dashboard data unavailable.", "frames": []}
 
+    return await asyncio.to_thread(
+        _playback_frames, snapshot, weeks, beg, end, cached_only
+    )
+
+
+def _playback_frames(
+    snapshot: dashboard_runtime.DashboardSnapshot,
+    weeks: int,
+    beg: str | None,
+    end: str | None,
+    cached_only: bool,
+) -> dict[str, Any]:
     activity = _normalize_activity_df(snapshot.df_activity)
     range_beg, range_end = _compute_plot_range(activity, weeks=weeks, beg=beg, end=end)
     calendar = resolve_calendar_timezone() if cached_only and beg is not None else None
@@ -209,6 +221,15 @@ async def project_timeline(
     snapshot = state.snapshot_for(source)
     if snapshot is None:
         return {"error": "Dashboard data unavailable.", "range": None, "parents": []}
+    return await asyncio.to_thread(_timeline_payload, snapshot, weeks, beg, end)
+
+
+def _timeline_payload(
+    snapshot: dashboard_runtime.DashboardSnapshot,
+    weeks: int,
+    beg: str | None,
+    end: str | None,
+) -> dict[str, object]:
     activity = _normalize_activity_df(snapshot.df_activity)
     if weeks == 0 and beg is None and end is None:
         anchor = _safe_activity_anchor(activity)
@@ -238,7 +259,9 @@ async def project_timeline(
 @router.get("/api/dashboard/status", tags=["dashboard"])
 async def dashboard_status(request: Request) -> dict[str, Any]:
     """Read local status for UI badges without contacting Todoist."""
-    return dashboard_runtime.dashboard_status(request.app.state.dashboard)
+    return await asyncio.to_thread(
+        dashboard_runtime.dashboard_status, request.app.state.dashboard
+    )
 
 
 @router.get("/api/dashboard/progress", tags=["dashboard"])
@@ -378,10 +401,39 @@ async def dashboard_home(
             "error": "Dashboard data unavailable. Please ensure the database is configured and accessible."
         }
 
+    # Keep the job state paired with this snapshot even if a refresh publishes
+    # a newer snapshot while the chart worker is busy.
+    sync = state.sync.status_for(source)
+    async with snapshot.home_lock:
+        payload = await asyncio.to_thread(
+            _home_payload,
+            snapshot,
+            request.app.state.dashboard_config_path,
+            source.cache_dir,
+            granularity,
+            weeks,
+            beg,
+            end,
+            refresh,
+            cached_only,
+        )
+    return {**payload, "sync": sync}
+
+
+def _home_payload(
+    snapshot: dashboard_runtime.DashboardSnapshot,
+    config_path: Path,
+    cache_dir: str,
+    granularity: Granularity,
+    weeks: int,
+    beg: str | None,
+    end: str | None,
+    refresh: bool,
+    cached_only: bool,
+) -> dict[str, Any]:
     active_projects = snapshot.active_projects
     archived_projects = snapshot.archived_projects
     hierarchy = snapshot.hierarchy()
-    config_path: Path = request.app.state.dashboard_config_path
     dashboard_settings_cfg = read_yaml_config(config_path, required=False)
     dashboard_settings = dashboard_settings_payload(
         dashboard_settings_cfg, dashboard_config_path=config_path, repo_root=REPO_ROOT
@@ -402,7 +454,7 @@ async def dashboard_home(
     # Open forecasts can change with the clock even when the saved events match.
     memoize = local_end <= datetime.now(periodic_calendar).replace(tzinfo=None)
     today = datetime.now().date()
-    cache = Cache(source.cache_dir)
+    cache = Cache(cache_dir)
     urgency_config = dashboard_settings_cfg.get("urgency")
     urgency_settings = (
         cast(dict[str, Any], OmegaConf.to_container(urgency_config, resolve=True))
@@ -424,10 +476,9 @@ async def dashboard_home(
         urgency_settings,
         dashboard_runtime._activity_cache_signature(cache),
     )
-    sync = state.sync.status_for(source)
     cached = snapshot.home_payload
     if memoize and cached is not None and cached[0] == cache_key and not refresh:
-        return {**cached[1], "sync": sync}
+        return cached[1]
 
     df_activity = _normalize_activity_df(snapshot.df_activity)
     no_data = df_activity.empty
@@ -621,4 +672,4 @@ async def dashboard_home(
     }
     if memoize:
         snapshot.home_payload = (cache_key, payload)
-    return {**payload, "sync": sync}
+    return payload

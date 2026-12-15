@@ -245,14 +245,10 @@ class DatabaseActivity(TodoistConnection):
             if cursor:
                 params["cursor"] = cursor
 
-            next_page_number = fetched_pages + 1
-            estimated_total_pages = next_page_number + 1
-            report_tqdm_progress(
-                progress_desc,
-                next_page_number,
-                estimated_total_pages,
-                "page",
-            )
+            if not fetched_pages:
+                report_tqdm_progress(
+                    progress_desc, 0, 0, "page", "Requesting the first page"
+                )
             spec = RequestSpec(
                 endpoint=TodoistEndpoints.LIST_ACTIVITY,
                 params=params,
@@ -270,12 +266,6 @@ class DatabaseActivity(TodoistConnection):
             )
             page_events = self._events_from_entries(page_entries)
             fetched_pages += 1
-            report_tqdm_progress(
-                progress_desc,
-                fetched_pages,
-                estimated_total_pages,
-                "page",
-            )
             page_new_events = _events_not_in(page_events, events_already_fetched)
             if events_already_fetched:
                 skipped_events = len(page_events) - len(page_new_events)
@@ -289,13 +279,14 @@ class DatabaseActivity(TodoistConnection):
             # already cached. Otherwise gaps in deeper pages can never be healed.
             events.extend(page_new_events)
 
+            report_tqdm_progress(
+                progress_desc,
+                fetched_pages,
+                fetched_pages if next_cursor is None else 0,
+                "page",
+                f"Pages read · {fetched_pages} · New events · {len(events)}",
+            )
             if next_cursor is None:
-                report_tqdm_progress(
-                    progress_desc,
-                    fetched_pages,
-                    max(fetched_pages, 1),
-                    "page",
-                )
                 break
             if next_cursor in seen_cursors:
                 raise RuntimeError("Todoist repeated an activity pagination cursor.")

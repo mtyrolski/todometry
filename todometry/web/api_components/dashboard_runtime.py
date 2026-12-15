@@ -66,6 +66,9 @@ class DashboardSnapshot:
     adjustments_cache_signature: list[dict[str, int | str]] = field(
         default_factory=list
     )
+    home_lock: asyncio.Lock = field(
+        default_factory=asyncio.Lock, repr=False, compare=False
+    )
     home_payload: tuple[tuple[object, ...], dict[str, Any]] | None = None
     project_hierarchy: ProjectHierarchy | None = None
 
@@ -766,7 +769,7 @@ async def _refresh_dashboard(
         )
 
 
-def _start_dashboard_refresh(
+def start_dashboard_refresh(
     state: DashboardState, source: runtime.SyncSource
 ) -> asyncio.Task[None]:
     return state.sync.start(source, refresh=partial(_refresh_dashboard, state))
@@ -785,7 +788,7 @@ def _schedule_stale_state_refresh(
     ):
         return
     try:
-        _start_dashboard_refresh(state, source)
+        start_dashboard_refresh(state, source)
     except runtime.SyncBusy:
         # A normal read can keep showing saved data until this source can run.
         return
@@ -839,7 +842,7 @@ async def ensure_state(
 
     while True:
         try:
-            task = _start_dashboard_refresh(state, source)
+            task = start_dashboard_refresh(state, source)
         except runtime.SyncBusy:
             previous = state.sync.task
             if previous is not None:
@@ -868,7 +871,8 @@ async def ensure_state(
 def dashboard_status(state: DashboardState) -> dict[str, Any]:
     """Report snapshot freshness and local service status."""
     source = runtime.sync_source()
-    activity_path = Path(Cache(source.cache_dir).activity.path)
+    cache = Cache(source.cache_dir)
+    activity_path = Path(cache.activity.path)
     activity_cache: dict[str, str | int | None] | None
     try:
         activity_path = activity_path.resolve(strict=True)
@@ -886,12 +890,23 @@ def dashboard_status(state: DashboardState) -> dict[str, Any]:
             "size": stat.st_size,
         }
 
+    last_activity_sync = None
+    if activity_cache and not source.demo_mode:
+        try:
+            recorded = cache.activity_coverage.load().get("last_synced_at")
+            if isinstance(recorded, datetime):
+                last_activity_sync = activity_datetime_utc(recorded).isoformat()
+        except (LocalStorageError, OSError):
+            logger.warning("Activity sync time unavailable")
+
     service_specs = (
         ("Todoist token", bool(source.api_key), "API_KEY set", "API_KEY missing"),
         ("Activity cache", activity_cache, activity_cache, "activity.joblib missing"),
     )
     snapshot = state.snapshot_for(source)
     return {
+        "demoMode": source.demo_mode,
+        "lastActivitySync": last_activity_sync,
         "services": [
             {
                 "name": name,
@@ -901,9 +916,9 @@ def dashboard_status(state: DashboardState) -> dict[str, Any]:
             for name, available, ok_detail, missing_detail in service_specs
         ],
         "apiCache": {
-            "lastRefresh": datetime.fromtimestamp(snapshot.last_refresh_s).isoformat(
-                timespec="seconds"
-            )
+            "lastRefresh": datetime.fromtimestamp(
+                snapshot.last_refresh_s, timezone.utc
+            ).isoformat(timespec="seconds")
             if snapshot is not None and snapshot.last_refresh_s
             else None
         },

@@ -12,7 +12,10 @@ from todometry.core.env import EnvVar
 from todometry.core.utils import Cache, LocalStorageError
 from todometry.features.data_sync import activity_history_status
 from todometry.web.api_components import logs, runtime
-from todometry.web.api_components.dashboard_runtime import DashboardState
+from todometry.web.api_components.dashboard_runtime import (
+    DashboardState,
+    start_dashboard_refresh,
+)
 
 router = APIRouter()
 
@@ -63,7 +66,7 @@ async def activity_status(
     state: DashboardState = request.app.state.dashboard
     payload = {"demoMode": source.demo_mode, "sync": state.sync.status_for(source)}
     if sync_only:
-        return payload
+        return {**payload, "progress": state.sync.progress_snapshot(source)}
 
     if month is not None and not 1900 <= int(month[:4]) <= 9998:
         raise HTTPException(
@@ -90,7 +93,9 @@ async def activity_status(
 @router.post(
     "/api/activity/sync", status_code=status.HTTP_202_ACCEPTED, tags=["activity"]
 )
-async def start_activity_sync(request: Request) -> dict[str, Any]:
+async def start_activity_sync(
+    request: Request, dashboard: bool = False
+) -> dict[str, Any]:
     source = runtime.sync_source()
     if source.demo_mode:
         raise HTTPException(
@@ -98,7 +103,10 @@ async def start_activity_sync(request: Request) -> dict[str, Any]:
         )
     state: DashboardState = request.app.state.dashboard
     try:
-        state.sync.start(source)
+        if dashboard:
+            start_dashboard_refresh(state, source)
+        else:
+            state.sync.start(source)
     except runtime.SyncBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"sync": state.sync.status_for(source)}
@@ -112,6 +120,8 @@ async def admin_api_token_status() -> dict[str, Any]:
         "masked": runtime.mask_api_key(token),
         "envPath": runtime.safe_display_path(env_path, root=runtime.REPO_ROOT),
     }
+
+
 @router.post("/api/admin/api_token", tags=["admin"])
 async def admin_set_api_token(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     token = runtime.normalize_api_key(payload.get("token"))

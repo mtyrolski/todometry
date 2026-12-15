@@ -3,8 +3,10 @@
 import asyncio
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from threading import Event
 
 import pandas as pd
 import pytest
@@ -746,6 +748,33 @@ def test_load_state_from_disk_cache_restores_current_demo_snapshot(
     assert state.snapshot.active_projects == []
     assert state.snapshot.archived_projects == []
     assert state.snapshot.demo_mode is True
+
+
+def test_progress_remains_available_during_chart_generation(
+    api_client, saved_dashboard, monkeypatch
+) -> None:
+    saved_dashboard(_single_event_df())
+    entered, finish = Event(), Event()
+    original = dashboard_routes.plot_weekly_completion_trend
+
+    def blocked_plot(*args, **kwargs):
+        entered.set()
+        assert finish.wait(timeout=10)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(dashboard_routes, "plot_weekly_completion_trend", blocked_plot)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        home = pool.submit(_home, api_client)
+        try:
+            assert entered.wait(timeout=5)
+            progress = pool.submit(api_client.get, "/api/dashboard/progress")
+            assert progress.result(timeout=3).json()["active"] is False
+            assert not home.done()
+        finally:
+            finish.set()
+        figures = home.result().json()["figures"]
+    assert figures["eventsOverTime"]["data"]
+    assert "template" not in figures["eventsOverTime"]["layout"]
 
 
 def test_dashboard_home_bootstraps_from_disk_cache_without_refresh(

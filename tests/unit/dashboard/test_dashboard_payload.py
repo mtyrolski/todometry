@@ -98,6 +98,17 @@ def test_normalize_activity_df_preserves_legacy_and_offset_dates(use_date_index:
         assert list(normalized["date"]) == list(normalized.index)
 
 
+def test_legacy_dates_override_an_already_sorted_but_stale_index() -> None:
+    frame = pd.DataFrame(
+        {"date": pd.to_datetime(["2026-01-03", "2026-01-01"]), "id": ["b", "a"]},
+        index=pd.date_range("2020-01-01", periods=2),
+    )
+    normalized = normalize_activity_df(frame)
+    assert list(normalized["id"]) == ["a", "b"]
+    assert normalized.index.equals(pd.to_datetime(["2026-01-01", "2026-01-03"]))
+    assert frame.index[0] == datetime(2020, 1, 1)
+
+
 def test_plot_events_are_normalized_and_added_as_vertical_markers() -> None:
     events = normalize_plot_events(
         {

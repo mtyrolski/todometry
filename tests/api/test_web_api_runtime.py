@@ -89,7 +89,11 @@ def test_activity_sync_runs_in_background_and_publishes_verified_history(
         assert status["state"] == "running"
         assert api_client.post("/api/activity/sync").json()["sync"] == status
         poll = api_client.get("/api/activity/status?sync_only=true")
-        assert poll.json() == {"demoMode": False, "sync": status}
+        assert poll.json()["sync"] == status
+        assert poll.json()["demoMode"] is False
+        progress = poll.json()["progress"]
+        assert progress["active"] and progress["startedAt"] == status["startedAt"]
+        assert progress["stage"] == "Fetching recent activity"
         assert api_client.get(month).json()["lastSyncedAt"] is None
     finally:
         release.set()
@@ -100,6 +104,10 @@ def test_activity_sync_runs_in_background_and_publishes_verified_history(
     assert completed["sync"]["state"] == "succeeded"
     assert completed["sync"]["newEvents"] == 1
     assert completed["lastSyncedAt"] == clock.isoformat()
+    assert (
+        api_client.get("/api/dashboard/status").json()["lastActivitySync"]
+        == clock.isoformat()
+    )
     assert completed["timeZone"] == "Europe/Warsaw"
     assert completed["latestEventDate"] == "2026-11-21"
     assert completed["days"]["2026-11-21"] == {"coverage": "covered", "eventCount": 1}
@@ -117,6 +125,10 @@ def test_activity_sync_runs_in_background_and_publishes_verified_history(
     assert failed["sync"]["startedAt"] > completed["sync"]["startedAt"]
     assert failed["lastSyncedAt"] == completed["lastSyncedAt"]
     assert failed["days"] == completed["days"]
+    assert (
+        api_client.get("/api/dashboard/status").json()["lastActivitySync"]
+        == completed["lastSyncedAt"]
+    )
 
     clock += timedelta(days=1, microseconds=321000)
     did_fail = False
@@ -191,7 +203,10 @@ def test_activity_and_dashboard_refresh_share_scan_with_separate_projection_resu
         if recent_first:
             started = api_client.post("/api/activity/sync").json()["sync"]
             assert scan_started.wait(timeout=5)
-            assert api_client.get(home).json()["sync"]["state"] == "running"
+            assert (
+                api_client.post("/api/activity/sync?dashboard=true").json()["sync"]
+                == started
+            )
         else:
             assert api_client.get(home).json()["sync"]["state"] == "running"
             assert scan_started.wait(timeout=5)
