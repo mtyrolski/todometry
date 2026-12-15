@@ -339,7 +339,7 @@ test("a background sync updates the visible counts when it finishes", async ({ p
     if (!reads) return route.fulfill({ json: done });
     if (phase === 1) return route.fulfill({ status: 503, json: {} });
     if (phase === 2) return route.fulfill({ json: progress });
-    if (phase === 3) return route.fulfill({ json: { ...progress, step: 2, stage: "Resolving project hierarchy" } });
+    if (phase === 3) return route.fulfill({ json: { ...progress, step: 2, stage: "Resolving project hierarchy", subTotal: null } });
     return route.fulfill({ json: done });
   });
   await page.route("**/api/dashboard/home?**", (route) => {
@@ -355,9 +355,17 @@ test("a background sync updates the visible counts when it finishes", async ({ p
   await expect(page.getByText("349", { exact: true })).toBeVisible();
   await expect(page.getByText("Progress unavailable. Retrying…")).toBeVisible();
   phase = 2;
-  await expect(page.getByRole("progressbar", { name: "Checking projects" })).toBeVisible();
+  const bar = page.getByRole("progressbar", { name: "Checking projects" });
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveAttribute("aria-valuenow", "4");
+  await expect(bar).toHaveAttribute("aria-valuemax", "12");
+  const buttonBottom = await page.getByRole("button", { name: "Syncing…" }).evaluate(el => el.getBoundingClientRect().bottom);
+  const panelTop = await page.locator(".syncProgress").evaluate(el => el.getBoundingClientRect().top);
+  expect(panelTop - buttonBottom).toBeGreaterThanOrEqual(16);
   phase = 3;
-  await expect(page.getByRole("progressbar", { name: "Resolving project hierarchy" })).toBeVisible();
+  const resolving = page.getByRole("progressbar", { name: "Resolving project hierarchy" });
+  await expect(resolving).toBeVisible();
+  await expect(resolving).not.toHaveAttribute("aria-valuenow");
   expect(reads).toBe(1);
   phase = 4;
   await expect(page.getByText("350", { exact: true })).toBeVisible({ timeout: 15_000 });

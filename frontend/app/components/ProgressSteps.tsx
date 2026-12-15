@@ -126,18 +126,36 @@ export function ProgressSteps({ progress, compact = false }: { progress: Dashboa
   const lanes = progress.lanes ?? [];
   if (compact) {
     const active = lanes.filter((lane) => lane.status === "active");
+    const title = stageLabel === "Querying changed project data" ? "Syncing project changes" : stageLabel;
     const count = subRatio === null ? "" : `${subCurrent} of ${subTotal} ${progress.unit === "project" && subTotal !== 1 ? "projects" : progress.unit ?? ""}`;
     const summary = progress.unit === "project" && count ? count
       : [count, detail?.split("; workers=")[0]].filter(Boolean).join(" · ");
     return (
       <section className="syncProgress" role="status">
-        <div className="progressHeader">
-          <strong>{stageLabel}</strong>
-          <span className="progressMeta">Step {stepIndex + 1} of {totalSteps} · <Elapsed startedAt={progress.startedAt} /></span>
+        <div className="syncProgressRow">
+          <div className="syncProgressTask">
+            <strong>{title}</strong>
+            {summary && <span>{summary}</span>}
+          </div>
+          <div className="syncProgressMeta">
+            Step {stepIndex + 1} of {totalSteps}
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.5" />
+              <path d="M8 4v4l2.5 1.5" strokeLinecap="round" />
+            </svg>
+            <Elapsed startedAt={progress.startedAt} />
+          </div>
         </div>
-        <div className="muted">{summary}</div>
         {active.length > 0 && <div>{active.slice(0, 2).map((lane) => lane.label).join(" · ")}</div>}
-        <progress aria-label={stageLabel} value={subRatio ?? undefined} max={1} />
+        <div
+          className="syncProgressTrack"
+          role="progressbar"
+          aria-label={title}
+          aria-valuenow={subRatio === null ? undefined : Math.min(subCurrent, subTotal)}
+          aria-valuemax={subRatio === null ? undefined : subTotal}
+        >
+          <span style={subRatio === null ? undefined : { width: `${subRatio * 100}%` }} />
+        </div>
       </section>
     );
   }
