@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { PlotParams } from "react-plotly.js";
 import { Plot } from "./Plot";
-import { ActivityControls, PlotCard } from "./PlotCard";
-import { activityFigure } from "../lib/mobilePlots";
+import { PlotCard } from "./PlotCard";
 import type { PlotlyFigure } from "./PlotCard";
+import { ActivityPlot } from "./ActivityPlot";
 import { StatCard } from "./StatCard";
 import { LoadingBar } from "./LoadingBar";
-import { ProgressSteps } from "./ProgressSteps";
+import { LiveProgress } from "./ProgressSteps";
 import { LeaderboardCard } from "./LeaderboardCard";
 import { InsightCard } from "./InsightCard";
 import { InfoTip } from "./InfoTip";
@@ -124,7 +124,7 @@ function buildHierarchyFigureLayout(figure: PlotlyFigure): Record<string, unknow
   };
 }
 
-function HierarchyCard({ dashboard, height }: { dashboard: HierarchyDashboard | null; height?: number }) {
+const HierarchyCard = memo(function HierarchyCard({ dashboard, height }: { dashboard: HierarchyDashboard | null; height?: number }) {
   const range = dashboard?.range;
   const beg = range?.beg;
   const end = range?.end;
@@ -265,7 +265,7 @@ function HierarchyCard({ dashboard, height }: { dashboard: HierarchyDashboard | 
       </div>
     </section>
   );
-}
+});
 
 export function HistoryDashboard({ range, lastSyncedAt }: {
   range: HistoryRange;
@@ -314,7 +314,9 @@ export function DashboardView({
     dashboard,
     loadingDashboard,
     dashboardError,
-    progressDisplay,
+    startSync,
+    starting,
+    syncFinished,
     refreshing,
     retrying,
     granularity,
@@ -322,12 +324,14 @@ export function DashboardView({
     weeks,
     setWeeks
   } = useDashboardHome({ enabled: !setupActive });
-  const { status, loadingStatus } = useDashboardStatus();
+  const { status, loadingStatus, refreshStatus } = useDashboardStatus();
+  const jobState = dashboard?.sync?.state;
+  useEffect(() => {
+    if (jobState === "succeeded" || jobState === "failed") refreshStatus();
+  }, [jobState, refreshStatus]);
   const { label: syncLabel, title: syncTitle } = useSyncLabel(status);
   const [focusMetricsHeight, setFocusMetricsHeight] = useState<number | null>(null);
   const [lifespanRange, setLifespanRange] = useState<"all" | "period">("all");
-  const [activityWindow, setActivityWindow] = useState(7);
-  const [activityLog, setActivityLog] = useState(true);
   const focusMetricsRef = useRef<HTMLDivElement | null>(null);
   const activityReady = Boolean(status?.activityCache);
   const setupSteps = useMemo(() => {
@@ -351,7 +355,8 @@ export function DashboardView({
     return `${dashboard.range.beg} -> ${dashboard.range.end}`;
   }, [dashboard]);
   const noData = Boolean(dashboard?.noData);
-  const syncError = dashboard?.sync?.dashboardError || dashboard?.sync?.error;
+  const sync = dashboard?.sync;
+  const syncError = [sync?.error, sync?.dashboardError].filter(Boolean).join(" ");
   const dashboardWithUrgency = dashboard as DashboardHomeWithUrgency | null;
   const figures = dashboard?.figures ?? {};
   const plotScope = `${dashboard?.range.weeks ?? weeks}:${dashboard?.range.granularity ?? granularity}`;
@@ -489,22 +494,6 @@ export function DashboardView({
       help: PLOT_HELP.cumsumCompletedTasksPeriodically
     }
   ];
-  const eventPlots = [
-    {
-      title: "Heatmap of Events by Day and Hour",
-      figure: figures.heatmapEventsByDayHour,
-      height: 520,
-      help: PLOT_HELP.heatmapEventsByDayHour
-    },
-    {
-      title: "Events Over Time",
-      figure: figures.eventsOverTime ? activityFigure(figures.eventsOverTime, activityWindow, activityLog) : figures.eventsOverTime,
-      height: 520,
-      interactive: true,
-      help: PLOT_HELP.eventsOverTime,
-      actions: <ActivityControls window={activityWindow} logarithmic={activityLog} onWindow={setActivityWindow} onLogarithmic={setActivityLog} />
-    }
-  ];
   const badgeItems = [
     { key: "p1", label: "P1", className: "badge badge-p1", value: dashboard?.badges.p1 },
     { key: "p2", label: "P2", className: "badge badge-p2", value: dashboard?.badges.p2 },
@@ -513,7 +502,7 @@ export function DashboardView({
   ];
 
   const showSyncOverlay =
-    !setupActive && !dashboard && (retrying || loadingDashboard || progressDisplay?.active);
+    !setupActive && !dashboard && (retrying || loadingDashboard || !dashboardError);
 
   return (
     <div>
@@ -550,7 +539,7 @@ export function DashboardView({
                 </div>
               </div>
             ) : null}
-            <ProgressSteps progress={progressDisplay} />
+            <LiveProgress />
           </div>
         </div>
       ) : null}
@@ -567,7 +556,8 @@ export function DashboardView({
               { label: periodLabel ?? "" },
               { label: dashboardError ?? "", tone: "warn" },
               { label: syncError ? `${syncError} Showing saved data.` : "", tone: "warn" },
-              { label: refreshing && !dashboardError ? "Syncing in the background…" : "", tone: "neutral" },
+              { label: !refreshing && !syncError && !dashboardError && sync?.state === "succeeded" && sync.newEvents !== null
+                ? `${sync.newEvents} new ${sync.newEvents === 1 ? "event" : "events"} in last sync` : "", tone: "good" },
               { label: error ?? "", tone: "warn" }
             ]}
           />
@@ -578,7 +568,7 @@ export function DashboardView({
               Granularity
             </label>
             <select
-              id="granularity-select"
+              id="granularity-select" disabled={starting}
               value={granularity}
               onChange={(e) => setGranularity(e.target.value as "W" | "ME" | "3ME")}
               className="select"
@@ -594,7 +584,7 @@ export function DashboardView({
               Range
             </label>
             <select
-              id="range-select"
+              id="range-select" disabled={starting}
               value={weeks}
               onChange={(e) => setWeeks(Number(e.target.value))}
               className="select"
@@ -606,10 +596,14 @@ export function DashboardView({
             </select>
           </div>
           <Link className="button buttonGhost" href="/history">Browse activity history</Link>
-          <Link className="button" href="/history?sync=1">Refresh data</Link>
-          {dashboard?.refreshedAt && <p className="muted tiny">Updated {dashboard.refreshedAt}</p>}
+          {!status?.demoMode && dashboard && (
+            <button type="button" className="button" disabled={refreshing || loadingDashboard || retrying} onClick={startSync}>
+              {refreshing ? "Syncing…" : retrying ? "Retrying…" : loadingDashboard ? "Loading charts…" : syncError || dashboardError ? "Retry sync" : "Sync now"}
+            </button>
+          )}
         </div>
       </header>
+      {sync?.state === "running" && <LiveProgress key={sync.startedAt} onFinished={syncFinished} />}
 
       {!noData ? (
         <nav className="jumpNav" aria-label="Jump to sections">
@@ -635,9 +629,6 @@ export function DashboardView({
             Once Todoist events start syncing, charts and insights will appear here. You can still manage data and
             configuration in the Control Panel.
           </p>
-          <div className="emptyStateActions">
-            <Link className="button buttonSmall" href="/history?sync=1">Sync activity</Link>
-          </div>
         </section>
       ) : null}
 
@@ -831,9 +822,9 @@ export function DashboardView({
 
       {!noData ? (
         <section id="events" className="stack jumpTarget" aria-label="Event trends">
-          {eventPlots.map((plot) => (
-            <PlotCard key={`${plot.title}:${plotScope}`} persistViewport={plot.title !== "Events Over Time"} {...plot} />
-          ))}
+          <PlotCard key={`heatmap:${plotScope}`} title="Heatmap of Events by Day and Hour"
+            figure={figures.heatmapEventsByDayHour} height={520} help={PLOT_HELP.heatmapEventsByDayHour} persistViewport />
+          <ActivityPlot scope={plotScope} figure={figures.eventsOverTime} />
           <PlotCard
             key={plotScope}
             title="Active Tasks by Priority"

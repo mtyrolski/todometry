@@ -22,8 +22,12 @@ while recurring occurrences remain separate.
   and opens charts for the selected period. You can also enter a custom date range.
 - **Project Timeline** shows active and archived subprojects over time. Project
   Adjustments lets you correct their local hierarchy.
-- **Background refresh** can update stale data when Overview opens. **Refresh
-  data** opens Activity History and starts or joins a sync in the background.
+- **Background refresh** checks stale data when Overview opens. **Sync now**
+  starts or joins the same refresh from Overview or Activity History. Both
+  show progress while you browse saved data. You can retry a failed sync.
+- **Events Over Time** defaults to a seven-day average. Choose 1–30 days
+  or switch to a linear scale. The default scale uses `log(1 + events)`
+  so the lines include days with zero events. Labels show events per day.
 - **Habit data** for tasks labelled `track_habit` is included in the dashboard
   payload.
 - **Control Panel and Live Logs** provide local settings, status and log access.

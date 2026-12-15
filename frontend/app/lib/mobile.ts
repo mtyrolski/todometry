@@ -71,6 +71,7 @@ export type MobileState = {
   preview?: boolean;
   loading: boolean;
   syncing: boolean;
+  historyFraction?: number;
   connected: boolean;
   savedHistory?: boolean;
   demo: boolean;

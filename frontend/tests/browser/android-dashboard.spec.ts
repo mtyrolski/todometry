@@ -948,11 +948,13 @@ test("first sync explains the current stage and can be cancelled", async ({ page
   const status = page.getByRole("status");
   await expect(status).toContainText("Syncing with Todoist");
   await expect(status).toContainText("Loading active tasks · 200 loaded");
+  await expect(status.getByRole("progressbar")).not.toHaveAttribute("value");
   await expect(status).toContainText("History is saved periodically");
   await expect(page.getByRole("button", { name: "Cancel sync" })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("todoist-state", {
-    detail: { model: null, demo: false, syncing: true, message: "History 4/43 · 2024-02-01 to 2024-03-01 · ~5 min remaining" },
+    detail: { model: null, demo: false, syncing: true, historyFraction: 3 / 43, message: "History 4/43 · 2024-02-01 to 2024-03-01 · ~5 min remaining" },
   })));
+  await expect(status.getByRole("progressbar", { name: "History downloaded" })).toHaveJSProperty("value", 3 / 43);
   await expect(status).toContainText("History 4/43 · 2024-02-01 to 2024-03-01 · ~5 min remaining");
 });
 
@@ -985,7 +987,7 @@ test("mobile exposes desktop plots with calendar-accurate totals and respects pa
   await section("Events Over Time").scrollIntoViewIfNeeded();
   const events = section("Events Over Time").locator(".js-plotly-plot");
   await expect(events).toBeVisible({ timeout: 30000 });
-  await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { y: number[] }[] }).data[0].y[0])).toBe(7);
+  await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { text: string[] }[] }).data[0].text[0])).toBe("7");
   for (const size of [{ width: 412, height: 915 }, { width: 915, height: 412 }]) {
     await page.setViewportSize(size);
     await section("Events Over Time").scrollIntoViewIfNeeded();
@@ -1016,7 +1018,10 @@ test("mobile exposes desktop plots with calendar-accurate totals and respects pa
   await page.evaluate(() => window.dispatchEvent(new Event("test-history-gap")));
   await expect(page.getByText("History is incomplete; earlier periods may change or be omitted as sync continues.")).toBeVisible();
   await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { x: string[]; y: number[] }[] }).data[0].x[0])).toBe("2026-10-12");
-  await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { x: string[]; y: number[] }[] }).data[0].y[0])).toBe(7);
+  await expect.poll(() => events.evaluate((node) => {
+    const trace = (node as HTMLElement & { data: { text: string[]; y: number[] }[] }).data[0];
+    return { label: trace.text[0], logCoordinate: trace.y[0] };
+  })).toEqual({ label: "7", logCoordinate: 8 });
   await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { x: string[] }[] }).data[0].x.at(-1))).toBe("2026-10-20");
   await page.evaluate(() => window.dispatchEvent(new Event("test-history-stale")));
   await page.getByRole("combobox", { name: "Range", exact: true }).selectOption("4");

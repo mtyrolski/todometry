@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ProgressSteps, type DashboardProgress } from "../components/ProgressSteps";
 import { HistoryDashboard } from "../components/DashboardView";
 import { readJson } from "../lib/adminApi";
 import type { ActivitySync, HistoryRange } from "../lib/dashboardData";
@@ -27,7 +28,7 @@ type HistorySelection = BrowseSelection & { custom?: HistoryRange };
 type Coverage = "covered" | "partial" | "unverified";
 type CoverageCounts = Record<Coverage, number>;
 type PeriodStats = { coverage: Coverage; eventCount: number };
-type SyncStatus = { sync: ActivitySync; demoMode: boolean };
+type SyncStatus = { sync: ActivitySync; progress?: DashboardProgress; demoMode: boolean };
 type ActivityCalendar = {
   timeZone: string;
   today: string;
@@ -152,7 +153,7 @@ function useActivityStatus(month: string | null) {
     setActivity((previous) => ({ ...previous, request: { state: "pending" } }));
     const fallback = "Could not start activity sync. Try again.";
     try {
-      const { sync } = await requestActivity<Pick<SyncStatus, "sync">>("/api/activity/sync", { method: "POST" }, fallback);
+      const { sync } = await requestActivity<Pick<SyncStatus, "sync">>("/api/activity/sync?dashboard=true", { method: "POST" }, fallback);
       setActivity((previous) => ({ ...previous, job: { sync, demoMode: false }, request: { state: "accepted" } }));
     } catch (error) {
       setActivity((previous) => ({
@@ -232,9 +233,9 @@ function useActivityStatus(month: string | null) {
 
   const sync = activity.job?.sync;
   const syncError = activity.request?.state === "failed" ? activity.request.error
-    : sync?.state === "failed" ? sync.error ?? "Activity sync failed." : null;
+    : sync?.state === "failed" ? sync.error ?? "Activity sync failed." : sync?.dashboardError ?? null;
   return {
-    calendar: activity.calendar, sync, syncError, startSync,
+    calendar: activity.calendar, sync, progress: activity.job?.progress, syncError, startSync,
     demoMode: activity.job?.demoMode, syncing: request?.state === "pending" || sync?.state === "running",
     canBrowse: activity.readState !== "initial", statusUnavailable: activity.readState === "unavailable"
   };
@@ -295,7 +296,7 @@ export default function ActivityHistoryPage() {
   const focusBrowseHeading = useRef(false);
   const { level } = selection;
   const requestedMonth = level === "month" || level === "week" ? dayKey(selection.date).slice(0, 7) : null;
-  const { calendar, demoMode, sync, syncing, syncError, canBrowse, statusUnavailable, startSync } = useActivityStatus(requestedMonth);
+  const { calendar, demoMode, sync, progress, syncing, syncError, canBrowse, statusUnavailable, startSync } = useActivityStatus(requestedMonth);
   const status = calendar?.calendar;
   const today = status?.today ?? (canBrowse ? browserToday() : "");
   const todayTime = today ? Date.parse(today) : 0;
@@ -392,7 +393,7 @@ export default function ActivityHistoryPage() {
           </p>
         )}
         <div className={styles.syncMessage} aria-live="polite">
-          {syncing && <p>Fetching the latest Todoist activity…</p>}
+          {syncing && (progress?.active ? <ProgressSteps compact progress={progress} /> : <p>Fetching the latest Todoist activity…</p>)}
           {!syncing && !syncError && sync?.state === "succeeded" && (
             <p>Sync complete. {sync.newEvents === null ? null : `${sync.newEvents.toLocaleString()} new ${sync.newEvents === 1 ? "event" : "events"}.`}</p>
           )}

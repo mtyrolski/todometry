@@ -4,6 +4,12 @@ const idleSync = { state: "idle", startedAt: null, newEvents: null, error: null 
 const runningSync = { ...idleSync, state: "running", startedAt: "2026-11-01T12:00:00Z" };
 const finishedSync = { ...runningSync, state: "succeeded", newEvents: 1 };
 
+const progress = {
+  active: true, stage: "Checking projects", step: 1, totalSteps: 3, detail: "Looking for changes",
+  subCurrent: 4, subTotal: 12, unit: "projects", sync: runningSync
+};
+const done = { active: false, sync: finishedSync };
+
 const home = {
   sync: idleSync,
   range: { beg: "2026-10-26", end: "2026-11-01", mode: "rolling", granularity: "W", weeks: 12 },
@@ -20,6 +26,7 @@ test.beforeEach(async ({ page }) => {
     configured: true, valid: true, status: "ok", services: [],
     apiCache: { lastRefresh: null }, activityCache: null
   } }));
+  await page.route("**/api/dashboard/progress", (route) => route.fulfill({ json: done }));
 });
 
 test("desktop activity controls change scale and smoothing", async ({ page }) => {
@@ -32,14 +39,59 @@ test("desktop activity controls change scale and smoothing", async ({ page }) =>
   await expect(chart).toBeVisible();
   await expect(card.getByLabel("Log scale")).toBeChecked();
   await expect.poll(() => chart.evaluate((node) => (node as any).layout.yaxis.type)).toBe("log");
+  await card.getByLabel("Activity smoothing").fill("1");
+  await expect.poll(() => chart.evaluate((node) => (node as any).data[0].text)).toEqual(["2", "0", "4"]);
+  await expect(chart.locator(".scatterlayer .js-line")).toHaveCount(1);
+  await expect(chart.locator(".scatterlayer .point")).toHaveCount(0);
   await card.getByLabel("Log scale").uncheck();
   await card.getByLabel("Activity smoothing").fill("1");
   await expect.poll(() => chart.evaluate((node) => (node as any).data[0].y)).toEqual([2, 0, 4]);
 });
 
+test("dragging across a long activity history redraws only the final selection", async ({ page }) => {
+  const x = Array.from({ length: 1826 }, (_, index) =>
+    new Date(Date.UTC(2021, 0, index + 1)).toISOString().slice(0, 10));
+  const counts = x.map((_, index) => index % 20);
+  const trace = { type: "scatter", name: "Added", mode: "lines", x, y: counts, customdata: counts };
+  await page.route("**/api/dashboard/home?**", (route) => route.fulfill({ json: {
+    ...home, figures: {
+      eventsOverTime: { data: [trace], layout: { xaxis: { type: "date", range: x.slice(-2), rangeslider: { visible: true } } } },
+      taskCountTrend: { data: [trace] }
+    }
+  } }));
+  await page.goto("/");
+  const card = page.getByRole("region", { name: "Events Over Time" });
+  await card.scrollIntoViewIfNeeded();
+  await expect(page.locator(".js-plotly-plot .main-svg .scatterlayer").first()).toBeAttached();
+  const charts = page.locator(".js-plotly-plot");
+  await expect(charts).toHaveCount(2);
+  await expect.poll(() => charts.evaluateAll((nodes) => nodes.every((node) => "on" in node && "data" in node))).toBe(true);
+  await charts.evaluateAll((nodes) => {
+    for (const node of nodes) {
+      const plot = node as HTMLElement & { on: (name: string, handler: () => void) => void };
+      plot.dataset.redraws = "0";
+      plot.on("plotly_afterplot", () => { plot.dataset.redraws = String(Number(plot.dataset.redraws) + 1); });
+    }
+  });
+  await card.getByLabel("Activity smoothing").evaluate((input) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    for (let days = 1; days <= 20; days++) {
+      set.call(input, String(days));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  const activity = card.locator(".js-plotly-plot");
+  await expect.poll(() => activity.evaluate((node) => (node as any).data[0].text.at(-1))).toBe("9.5");
+  await expect(activity).toHaveAttribute("data-redraws", "1");
+  await expect(charts.last()).toHaveAttribute("data-redraws", "0");
+  await expect(activity.locator(".point")).toHaveCount(0);
+});
+
 test("background reloads recover from temporary errors and keep the last loaded counts", async ({ page }) => {
   await page.clock.install();
   let cachedReads = 0;
+  let completed = false;
+  await page.route("**/api/dashboard/progress", (route) => route.fulfill({ json: completed ? done : progress }));
   await page.route("**/api/dashboard/home?**", (route) => {
     if (new URL(route.request().url()).searchParams.get("cached_only") === "true") {
       cachedReads++;
@@ -62,6 +114,8 @@ test("background reloads recover from temporary errors and keep the last loaded 
   await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: /multiplication/i })).toHaveCount(0);
   await expect(page.getByText("349", { exact: true })).toBeVisible();
   await expect(page.getByText("Activity history is from saved data. Showing saved data.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Checking projects", { exact: true })).toBeVisible();
+  completed = true;
   await page.clock.fastForward(2_000);
   await expect(page.getByText("Could not load dashboard data. Showing the last loaded view.", { exact: true })).toBeVisible();
   await expect(page.getByText("Syncing in the background…", { exact: true })).toHaveCount(0);
@@ -93,7 +147,7 @@ test("Overview shows a startup error without repeatedly launching a refresh", as
   expect(reads).toBe(1);
 });
 
-test("Refresh data opens Activity History and a failed sync can be retried with saved data visible", async ({ page }) => {
+test("Overview starts sync in place and History joins and retries with saved data visible", async ({ page }) => {
   let dashboardRefreshes = 0;
   let syncRequests = 0;
   let fullStatusReads = 0;
@@ -112,8 +166,9 @@ test("Refresh data opens Activity History and a failed sync can be retried with 
     const params = new URL(route.request().url()).searchParams;
     if (params.get("refresh") === "true") dashboardRefreshes++;
     expect(params.has("beg")).toBe(false);
-    return route.fulfill({ json: home });
+    return route.fulfill({ json: { ...home, sync: sync() } });
   });
+  await page.route("**/api/dashboard/progress", (route) => route.fulfill({ json: { ...progress, active: sync().state === "running", sync: sync() } }));
   await page.route("**/api/dashboard/history?**", (route) => {
     chartReads++;
     const params = new URL(route.request().url()).searchParams;
@@ -155,7 +210,7 @@ test("Refresh data opens Activity History and a failed sync can be retried with 
       }
     } });
   });
-  await page.route("**/api/activity/sync", (route) => {
+  await page.route("**/api/activity/sync?dashboard=true", (route) => {
     expect(route.request().method()).toBe("POST");
     syncRequests++;
     complete = false;
@@ -164,7 +219,11 @@ test("Refresh data opens Activity History and a failed sync can be retried with 
 
   await page.goto("/");
   await expect(page.getByText("349", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Refresh data", exact: true }).click();
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByRole("button", { name: "Syncing…" })).toBeDisabled();
+  await expect(page.getByText("4 of 12 projects", { exact: false })).toBeVisible();
+  await expect(page.getByText("349", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Browse activity history", exact: true }).click();
   await expect(page).toHaveURL(/\/history$/);
   await expect(page.getByRole("heading", { name: "Activity History" })).toBeVisible();
   await expect(page.getByText("Fetching the latest Todoist activity…")).toBeVisible();
@@ -176,7 +235,7 @@ test("Refresh data opens Activity History and a failed sync can be retried with 
   await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: /Overview/ }).click();
   await expect(page.getByText("349", { exact: true })).toBeVisible();
   const pollsBeforeReturn = progressReads;
-  await page.getByRole("link", { name: "Refresh data", exact: true }).click();
+  await page.getByRole("link", { name: "Browse activity history", exact: true }).click();
   await expect(page).toHaveURL(/\/history$/);
   await expect(summary.getByRole("button", { name: "Syncing…" })).toBeDisabled();
   await expect.poll(() => progressReads).toBeGreaterThan(pollsBeforeReturn);
@@ -238,7 +297,7 @@ test("starting sync while the first status read is pending consumes the refresh 
       }
     } });
   });
-  await page.route("**/api/activity/sync", (route) => {
+  await page.route("**/api/activity/sync?dashboard=true", (route) => {
     syncRequests++;
     return route.fulfill({ status: 202, json: { sync: running } });
   });
@@ -275,6 +334,14 @@ test("Overview links to the dedicated timeline from the sidebar", async ({ page 
 test("a background sync updates the visible counts when it finishes", async ({ page }) => {
   let reads = 0;
   let followupMode: string | null = null;
+  let phase = 1;
+  await page.route("**/api/dashboard/progress", (route) => {
+    if (!reads) return route.fulfill({ json: done });
+    if (phase === 1) return route.fulfill({ status: 503, json: {} });
+    if (phase === 2) return route.fulfill({ json: progress });
+    if (phase === 3) return route.fulfill({ json: { ...progress, step: 2, stage: "Resolving project hierarchy" } });
+    return route.fulfill({ json: done });
+  });
   await page.route("**/api/dashboard/home?**", (route) => {
     reads++;
     const updated = reads > 1;
@@ -286,10 +353,18 @@ test("a background sync updates the visible counts when it finishes", async ({ p
   });
   await page.goto("/");
   await expect(page.getByText("349", { exact: true })).toBeVisible();
-  await expect(page.getByText("Refreshing dashboard data")).toHaveCount(0);
+  await expect(page.getByText("Progress unavailable. Retrying…")).toBeVisible();
+  phase = 2;
+  await expect(page.getByRole("progressbar", { name: "Checking projects" })).toBeVisible();
+  phase = 3;
+  await expect(page.getByRole("progressbar", { name: "Resolving project hierarchy" })).toBeVisible();
+  expect(reads).toBe(1);
+  phase = 4;
   await expect(page.getByText("350", { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Syncing in the background…", { exact: true })).toHaveCount(0);
   expect(followupMode).toBe("true");
+  expect(reads).toBe(2);
+  await expect(page.getByText("1 new event in last sync")).toBeVisible();
 });
 
 test("Autoscale survives a background sync and a new period resets the chart", async ({ page }) => {

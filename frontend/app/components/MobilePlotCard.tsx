@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useMemo, useRef, useState, type ReactNode } from "react";
 import { normalizeSearch } from "../lib/mobile";
 import { PlotCard, type PlotlyFigure } from "./PlotCard";
 
 type Trace = { name: string; legendgroup: string; showlegend?: boolean; marker: { color: string }; mode?: string; x?: unknown[] };
 
-export function MobilePlotCard({
+export const MobilePlotCard = memo(function MobilePlotCard({
   title,
   figure,
   help,
@@ -46,11 +46,11 @@ export function MobilePlotCard({
         ...trace,
         // Dense markers merge into a solid blob on long histories; the line and
         // individual hover values remain available, as do separate endpoints.
-        ...(title !== "Events Over Time" && trace.mode === "lines+markers" && Array.isArray(trace.x) && trace.x.length > 20 ? { mode: "lines" } : {}),
+        ...(trace.mode === "lines+markers" && Array.isArray(trace.x) && trace.x.length > 20 ? { mode: "lines" } : {}),
         visible: selectedHidden.has(trace.legendgroup) ? "legendonly" : true,
       })),
     }),
-    [figure, traces, selectedHidden, title],
+    [figure, traces, selectedHidden],
   );
   const legendItems = (
     <>
@@ -88,4 +88,4 @@ export function MobilePlotCard({
   return (
     <PlotCard title={title} figure={displayed} help={help} height={height} compact legendContent={legend} actions={actions} />
   );
-}
+});

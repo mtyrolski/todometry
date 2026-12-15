@@ -186,15 +186,18 @@ test('event smoothing orders data by local date, filling missing days with zero'
   assert.deepEqual(added.y, [1, 0.5, 4 / 3, 1]);
 });
 
-test('activity smoothing uses raw daily values and log mode hides zeroes', () => {
+test('activity smoothing uses raw daily values and log mode keeps zeroes and labels in event units', () => {
   const raw = { data: [{ name: 'Added', customdata: [2, 0, 4], y: [99, 99, 99], fill: 'tonexty' }], layout: { yaxis: { title: 'Events' } } };
   const linear = activityFigure(raw, 2, false);
   assert.deepEqual(linear.data[0].y, [2, 1, 2]);
   assert.equal(linear.layout.yaxis.type, 'linear');
   const log = activityFigure(raw, 1, true);
-  assert.deepEqual(log.data[0].y, [2, null, 4]);
+  assert.deepEqual(log.data[0].y, [3, 1, 5]);
+  assert.deepEqual(log.data[0].text, ['2', '0', '4']);
+  assert.deepEqual(log.layout.yaxis.tickvals.map(n => String(n - 1)), log.layout.yaxis.ticktext);
+  assert.equal(log.layout.yaxis.range[0], 0);
   assert.equal(log.layout.yaxis.type, 'log');
-  assert.equal(log.data[0].fill, 'none');
+  assert.equal(log.data[0].fill, 'tozeroy');
   assert.deepEqual(raw.data[0].y, [99, 99, 99]);
 });
 

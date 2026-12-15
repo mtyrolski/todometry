@@ -110,6 +110,8 @@ export type DashboardHome = {
 };
 
 export type DashboardStatus = {
+  demoMode: boolean;
+  lastActivitySync: string | null;
   services: ServiceStatus[];
   apiCache: { lastRefresh: string | null };
   activityCache: { path: string; mtime: string | null; size: number | null } | null;

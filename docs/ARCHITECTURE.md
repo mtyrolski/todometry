@@ -15,10 +15,15 @@ with activity, project metadata and the resolved hierarchy. It can restore
 network refresh. The snapshot memoizes the latest applicable Overview
 response. Activity and adjustment file revisions, date, range, timezone and
 dashboard settings affect the result. The current sync status is attached to
-each response separately from its cached figures.
+each response separately from its cached figures. Overview builds figures on
+a worker and serializes builds for the same snapshot. Timeline and hierarchy
+playback also run on workers so the API can serve progress during chart generation.
+Already normalized activity frames are reused as read-only inputs.
 
 The web UI loads Plotly on demand. Its narrow type declarations cover the
-dynamic Plotly and React Plotly factory imports.
+dynamic Plotly and React Plotly factory imports. The development server writes
+to `.next-dev`, separate from the production build in `.next`. Playwright and
+Android set their own output directories.
 
 The Live Logs page reads `/api/runtime/logs` and
 `/api/runtime/logs/read`. The allowlist contains the API and frontend logs.
@@ -28,10 +33,13 @@ The page can select and page through available sources.
 
 `DashboardState.sync` owns the task, progress and result for a web lifespan.
 Overview can queue a full refresh when the snapshot ages or activity changes.
-**Refresh data** opens Activity History. History observes an already-running
-job or starts one with `POST /api/activity/sync`. The browser polls the job
-with `/api/activity/status?sync_only=true`. Navigation can stop reading the job
-while the server continues it. A full refresh uses the same recent scan and
+**Sync now** in Overview or Activity History starts or joins a full refresh
+with `POST /api/activity/sync?dashboard=true`. Omitting the flag requests a
+recent activity scan. Overview polls `/api/dashboard/progress` during refresh
+and requests the saved dashboard once the job finishes. Activity History uses
+`/api/activity/status?sync_only=true` to observe the same progress without
+recomputing calendar counts. Navigation can stop reading the job while the
+server continues it. A full refresh uses the same recent scan and
 can also recover older history, load project metadata and rebuild the dashboard.
 A projection error can accompany a successful activity sync. Saved views remain
 available during a retry or failed refresh. Shutdown waits for the job's file
@@ -39,8 +47,8 @@ writes to finish.
 
 The job captures its token, cache path and demo mode at start. Concurrent
 requests in the same lifespan can join for the same source. An activity sync
-POST for a different source receives HTTP 409 while the job runs. An explicit
-Overview refresh waits for the other job. CLI commands `make sync` and
+POST for a different source receives HTTP 409 while the job runs. A blocking
+`GET /api/dashboard/home?refresh=true` waits for the other job. CLI commands `make sync` and
 `make sync_history` use the same activity scanning and merge code. The per-cache
 OS file lock serializes recent and historical scans between processes where
 supported. Job status is local to each process.

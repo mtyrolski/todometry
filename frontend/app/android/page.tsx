@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DashboardSettings } from "../components/DashboardSettings";
 import { LeaderboardCard } from "../components/LeaderboardCard";
+import { Elapsed } from "../components/ProgressSteps";
 import { LoadingBar } from "../components/LoadingBar";
 import { MobileAbout } from "../components/MobileAbout";
 import { MobilePlotCard } from "../components/MobilePlotCard";
-import { ActivityControls, PlotCard } from "../components/PlotCard";
+import { PlotCard } from "../components/PlotCard";
+import { ActivityPlot } from "../components/ActivityPlot";
 import { StatCard } from "../components/StatCard";
 import { DeferredPlot } from "./DeferredPlot";
 import { MobileProjectMappingSetup, ProjectGrouping } from "./ProjectGrouping";
@@ -25,7 +27,6 @@ import {
 import type { MobileModel, MobileState } from "../lib/mobile";
 import {
   calendarCompletionFigure,
-  eventsFigure,
   heatmapFigure,
   hierarchyFigure,
   lifespanFigure,
@@ -226,11 +227,46 @@ function ProjectTimeline({ model, ui, patch }: {
   );
 }
 
+const Lifespans = memo(function Lifespans({ model, range, all, patch }: {
+  model: MobileModel;
+  range: number;
+  all: boolean;
+  patch: (value: Partial<typeof INITIAL_UI>) => void;
+}) {
+  return <PlotCard title="Task Lifespans: Time to Completion" figure={lifespanFigure(model, range, all)} height={310} compact help={PLOT_HELP.taskLifespans} actions={
+    <select aria-label="Task lifespan date range" className="select" value={all ? "all" : "period"} onChange={(event) => patch({ lifespanAll: event.target.value === "all" })}>
+      <option value="all">All time</option><option value="period">Selected period</option>
+    </select>
+  } />;
+});
+
+const WeeklyPace = memo(function WeeklyPace({ model, paceWindow, hiddenPlotSeries }: {
+  model: MobileModel; paceWindow: number; hiddenPlotSeries: Map<string, Set<string>>;
+}) {
+  return <MobilePlotCard title="Weekly Completion Trend" figure={weeklyPaceFigure(model, paceWindow)} height={310} help={PLOT_HELP.weeklyCompletionTrend} hiddenByTitle={hiddenPlotSeries} />;
+});
+
+const Hierarchy = memo(function Hierarchy({ model, range }: {
+  model: MobileModel; range: number;
+}) {
+  return <PlotCard title="Project Hierarchy" figure={hierarchyFigure(model, range)} height={380} compact help={PLOT_HELP.activeProjectHierarchy} />;
+});
+
+const Heatmap = memo(function Heatmap({ model, range }: {
+  model: MobileModel; range: number;
+}) {
+  return <PlotCard title="Heatmap of Events by Day and Hour" figure={heatmapFigure(model, range)} height={290} compact help={PLOT_HELP.heatmapEventsByDayHour} />;
+});
+
+const TaskCounts = memo(function TaskCounts({ model, range, hiddenPlotSeries }: {
+  model: MobileModel; range: number; hiddenPlotSeries: Map<string, Set<string>>;
+}) {
+  return <MobilePlotCard title="Active Tasks by Priority" figure={taskCountsFigure(model, range)} height={310} help={PLOT_HELP.taskCountTrend} hiddenByTitle={hiddenPlotSeries} />;
+});
+
 export default function AndroidDashboard() {
   const [state, setState] = useState<MobileState | null>(null);
   const [ui, setUi] = useState(INITIAL_UI);
-  const [activityWindow, setActivityWindow] = useState(7);
-  const [activityLog, setActivityLog] = useState(true);
   const currentUi = useRef(ui);
   const hiddenPlotSeries = useRef(new Map<string, Set<string>>()).current;
   currentUi.current = ui;
@@ -348,16 +384,16 @@ export default function AndroidDashboard() {
       window.removeEventListener("focus", resume);
     };
   }, []);
-  const patch = (value: Partial<typeof ui>) => {
+  const patch = useCallback((value: Partial<typeof ui>) => {
     setStorageInvalid(false);
     setPersist(true);
     currentUi.current = { ...currentUi.current, ...value };
     setUi(currentUi.current);
-  };
+  }, []);
   const model = state?.model;
-  const settings = state?.preferences
+  const settings = useMemo(() => state?.preferences
     ? mobileSettings(state.preferences)
-    : null;
+    : null, [state?.preferences]);
   const eventsKey = JSON.stringify(settings?.plotEvents ?? []);
   const figures = useMemo(
     () =>
@@ -370,17 +406,11 @@ export default function AndroidDashboard() {
         : [],
     [model, ui.tab, ui.range, ui.granularity, eventsKey],
   );
-  const analysis = useMemo(() => {
-    if (ui.tab !== "Overview" || !model?.plotData) return null;
-    return {
-      pace: weeklyPaceFigure(model, ui.paceWindow),
-      lifespan: lifespanFigure(model, ui.range, ui.lifespanAll),
-      hierarchy: hierarchyFigure(model, ui.range),
-      heatmap: heatmapFigure(model, ui.range),
-      events: eventsFigure(model, ui.range, activityWindow, activityLog),
-      taskCounts: taskCountsFigure(model, ui.range),
-    };
-  }, [model, ui.tab, ui.range, ui.paceWindow, ui.lifespanAll, activityWindow, activityLog]);
+  const availablePace = useMemo(() => new Set(
+    model?.plotData && ui.tab === "Overview"
+      ? [6, 12, 24].filter((size) => paceWindowAvailable(model, size))
+      : []
+  ), [model, ui.tab]);
   const { matches, tasksByProject } = useMemo(() => {
     const matches: MobileModel["tasks"] = [];
     const tasksByProject = new Map<string, MobileModel["tasks"]>();
@@ -404,7 +434,7 @@ export default function AndroidDashboard() {
   const activityTruncated = Boolean(model && Number.isSafeInteger(model.activityTotal) && model.activityTotal! > model.activity.length);
   const counts = model?.weeklyProjects[ui.week + model.weeks.length - 9] ?? {};
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const leaderboard = model
+  const leaderboard = useMemo(() => model && ui.tab === "Overview"
     ? Object.entries(counts)
         .map(([name, completed]) => ({
           name,
@@ -413,7 +443,7 @@ export default function AndroidDashboard() {
           color: projectColor(model, name),
         }))
         .sort((a, b) => b.completed - a.completed)
-    : [];
+    : [], [model, ui.tab, counts, total]);
   const alert = state?.alert;
   const historyStart = model ? mobileHistoryStart(model) : "";
   const historyAsOf = model ? mobileHistoryEnd(model) : "";
@@ -514,6 +544,12 @@ export default function AndroidDashboard() {
                 })}
               </span>
             )}
+            {model && !state?.demo && (
+              <span className="muted tiny">
+                Activity · {model.historyAvailable && activityLabel ? activityLabel : "Unavailable"}
+                {staleActivity && " · Out of date"}
+              </span>
+            )}
           </div>
         </div>
         <div className="controls">
@@ -578,8 +614,11 @@ export default function AndroidDashboard() {
       )}
       {state?.syncing ? (
         <div className="mobileSync" role="status" aria-live="polite">
-          <strong>Syncing with Todoist</strong>
+          <strong>Syncing with Todoist · <Elapsed /></strong>
           <span>{state.message}</span>
+          {state.historyFraction !== undefined && state.historyFraction >= 0
+            ? <progress aria-label="History downloaded" value={state.historyFraction} max={1} />
+            : <progress aria-label="Todoist sync" />}
           <span className="muted tiny">
             {model
               ? "You can browse your saved data while syncing."
@@ -709,14 +748,14 @@ export default function AndroidDashboard() {
           {!model.historyAvailable ? (
             <>
               <p className="pill pill-warn">Completion history unavailable. {model.historyWarning}</p>
-              {analysis && <><p className="muted tiny">Only the current active-task snapshot is available.</p><DeferredPlot title="Active Tasks by Priority" height={310}><MobilePlotCard title="Active Tasks by Priority" figure={analysis.taskCounts} height={310} help={PLOT_HELP.taskCountTrend} hiddenByTitle={hiddenPlotSeries} /></DeferredPlot></>}
+              {model.plotData && <><p className="muted tiny">Only the current active-task snapshot is available.</p><DeferredPlot title="Active Tasks by Priority" height={310}><TaskCounts model={model} range={ui.range} hiddenPlotSeries={hiddenPlotSeries} /></DeferredPlot></>}
             </>
           ) : (
             <>
               {staleActivity && (
                 <p className="pill pill-warn">Activity is out of date{activityLabel ? `; last refreshed ${activityLabel}` : ""}. Refresh to update it.</p>
               )}
-              {!staleActivity && model.activitySyncedAt && activityLabel && <p className="muted tiny">Activity through {activityLabel}; today is still in progress.</p>}
+              {!staleActivity && model.activitySyncedAt && activityLabel && <p className="muted tiny">Today is still in progress.</p>}
               {model.activity.length === 0 && <p className="muted tiny">No activity found in the history stored on this device.</p>}
               <p className="muted tiny">Totals use activity returned by Todoist; older history may be limited by your plan.</p>
               {model.historyWarning && (
@@ -757,23 +796,19 @@ export default function AndroidDashboard() {
                 )}
               </div>
               {ui.granularity !== "week" && <p className="muted tiny">Calendar periods show actual completions; the current period is still in progress.</p>}
-              {analysis && (
+              {model.plotData && (
                 <>
                   <div className="controls mobilePlotControls">
                     <label className="control"><span className="muted tiny">Weekly pace comparison</span>
                       <select className="select" value={ui.paceWindow} onChange={(event) => patch({ paceWindow: Number(event.target.value) })}>
-                        <option value={3}>3-week baseline</option><option value={6} disabled={!paceWindowAvailable(model, 6)}>Add 6-week baseline</option><option value={12} disabled={!paceWindowAvailable(model, 12)}>Add 12-week baseline</option><option value={24} disabled={!paceWindowAvailable(model, 24)}>Add 24-week baseline</option>
+                        <option value={3}>3-week baseline</option><option value={6} disabled={!availablePace.has(6)}>Add 6-week baseline</option><option value={12} disabled={!availablePace.has(12)}>Add 12-week baseline</option><option value={24} disabled={!availablePace.has(24)}>Add 24-week baseline</option>
                       </select>
                     </label>
                   </div>
-                  {ui.paceWindow !== 3 && !paceWindowAvailable(model, ui.paceWindow) && <p className="muted tiny">The selected {ui.paceWindow}-week baseline is unavailable for the current history.</p>}
-                  <DeferredPlot title="Weekly Completion Trend" height={310}><MobilePlotCard title="Weekly Completion Trend" figure={analysis.pace} height={310} help={PLOT_HELP.weeklyCompletionTrend} hiddenByTitle={hiddenPlotSeries} /></DeferredPlot>
-                  <DeferredPlot title="Task Lifespans: Time to Completion" height={310}><PlotCard title="Task Lifespans: Time to Completion" figure={analysis.lifespan} height={310} compact help={PLOT_HELP.taskLifespans} actions={
-                    <select aria-label="Task lifespan date range" className="select" value={ui.lifespanAll ? "all" : "period"} onChange={(event) => patch({ lifespanAll: event.target.value === "all" })}>
-                      <option value="all">All time</option><option value="period">Selected period</option>
-                    </select>
-                  } /></DeferredPlot>
-                  <DeferredPlot title="Project Hierarchy" height={380}><PlotCard title="Project Hierarchy" figure={analysis.hierarchy} height={380} compact help={PLOT_HELP.activeProjectHierarchy} /></DeferredPlot>
+                  {ui.paceWindow !== 3 && !availablePace.has(ui.paceWindow) && <p className="muted tiny">The selected {ui.paceWindow}-week baseline is unavailable for the current history.</p>}
+                  <DeferredPlot title="Weekly Completion Trend" height={310}><WeeklyPace model={model} paceWindow={ui.paceWindow} hiddenPlotSeries={hiddenPlotSeries} /></DeferredPlot>
+                  <DeferredPlot title="Task Lifespans: Time to Completion" height={310}><Lifespans model={model} range={ui.range} all={ui.lifespanAll} patch={patch} /></DeferredPlot>
+                  <DeferredPlot title="Project Hierarchy" height={380}><Hierarchy model={model} range={ui.range} /></DeferredPlot>
                 </>
               )}
               <MobilePlotCard
@@ -819,13 +854,13 @@ export default function AndroidDashboard() {
                 height={320}
                 hiddenByTitle={hiddenPlotSeries}
               />
-              {analysis && (
+              {model.plotData && (
                 <>
                   <p className="muted tiny">Dates and activity hours use your device time zone.</p>
-                  <DeferredPlot title="Heatmap of Events by Day and Hour" height={290}><PlotCard title="Heatmap of Events by Day and Hour" figure={analysis.heatmap} height={290} compact help={PLOT_HELP.heatmapEventsByDayHour} /></DeferredPlot>
-                  <DeferredPlot title="Events Over Time" height={310}><MobilePlotCard title="Events Over Time" figure={analysis.events} height={310} help={PLOT_HELP.eventsOverTime} hiddenByTitle={hiddenPlotSeries} actions={<ActivityControls window={activityWindow} logarithmic={activityLog} onWindow={setActivityWindow} onLogarithmic={setActivityLog} />} /></DeferredPlot>
+                  <DeferredPlot title="Heatmap of Events by Day and Hour" height={290}><Heatmap model={model} range={ui.range} /></DeferredPlot>
+                  <DeferredPlot title="Events Over Time" height={310}><ActivityPlot model={model} range={ui.range} hiddenByTitle={hiddenPlotSeries} /></DeferredPlot>
                   <p className="muted tiny">Active-task history is estimated from cached activity and current tasks.</p>
-                  <DeferredPlot title="Active Tasks by Priority" height={310}><MobilePlotCard title="Active Tasks by Priority" figure={analysis.taskCounts} height={310} help={PLOT_HELP.taskCountTrend} hiddenByTitle={hiddenPlotSeries} /></DeferredPlot>
+                  <DeferredPlot title="Active Tasks by Priority" height={310}><TaskCounts model={model} range={ui.range} hiddenPlotSeries={hiddenPlotSeries} /></DeferredPlot>
                 </>
               )}
             </>
