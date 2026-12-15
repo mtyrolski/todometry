@@ -291,6 +291,26 @@ test("bundled desktop charts and fonts work offline without saving demo account 
     .toBeGreaterThan(gesture.scroll + 10);
 });
 
+test("every overview chart renders demo data in the offline Android WebView", async () => {
+  for (const title of [
+    "Weekly Completion Trend", "Task Lifespans: Time to Completion", "Project Hierarchy",
+    "Completed tasks", "Cumulative completions", "Heatmap of Events by Day and Hour",
+    "Events Over Time", "Active Tasks by Priority",
+  ]) {
+    const card = page.locator("section.card").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    await card.scrollIntoViewIfNeeded();
+    const chart = card.locator(".js-plotly-plot");
+    await expect(chart, title).toBeVisible({ timeout: 30000 });
+    await expect.poll(() => chart.evaluate((node) => {
+      const traces = node.data || [];
+      return traces.some((trace) => {
+        return [trace.y, trace.z, trace.values].filter(Array.isArray).flat(Infinity)
+          .some((value) => typeof value === "number" && Number.isFinite(value) && value > 0);
+      }) && Boolean(node.querySelector("svg"));
+    }), { message: `${title} should render positive demo values` }).toBe(true);
+  }
+});
+
 test("search results remain usable with the keyboard and survive rotation", async () => {
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   const search = page.getByRole("searchbox");

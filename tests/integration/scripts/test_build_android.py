@@ -69,3 +69,17 @@ def test_android_manifest_limits_network_and_backup_access() -> None:
         assert {item.get("domain") for item in section.findall("exclude") if item.get("path") == "."} >= {
             "root", "sharedpref", "file", "database", "external"
         }
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("bash"), reason="requires bash")
+def test_play_bundle_requires_all_signing_values_before_installing_dependencies(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[3]
+    java = tmp_path / "jdk" / "bin" / "java"
+    java.parent.mkdir(parents=True)
+    java.write_text('#!/bin/sh\necho \'openjdk version "17.0.13"\' >&2\n')
+    java.chmod(0o755)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("ANDROID_SIGNING_")}
+    env.update(JAVA_HOME=str(java.parent.parent), ANDROID_HOME=str(tmp_path), ANDROID_REQUIRE_SIGNING="1")
+    result = subprocess.run(["bash", str(root / "scripts/build_android.sh"), "bundle"], env=env, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "Release bundle requires ANDROID_SIGNING_STORE_FILE" in result.stderr

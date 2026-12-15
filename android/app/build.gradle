@@ -55,8 +55,9 @@ android {
             if (hasSigning) signingConfig signingConfigs.upload
         }
     }
-    testOptions { unitTests.returnDefaultValues = true
-        unitTests.all { systemProperty 'completionFixtures', rootProject.file('../tests/fixtures/completion_scenarios.json').absolutePath } }
+    testOptions {
+        unitTests.all { systemProperty 'completionFixtures', rootProject.file('../tests/fixtures/completion_scenarios.json').absolutePath }
+    }
     defaultConfig { testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
 }
 dependencies {
