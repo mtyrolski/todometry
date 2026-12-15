@@ -6,7 +6,7 @@ import { LeaderboardCard } from "../components/LeaderboardCard";
 import { LoadingBar } from "../components/LoadingBar";
 import { MobileAbout } from "../components/MobileAbout";
 import { MobilePlotCard } from "../components/MobilePlotCard";
-import { PlotCard } from "../components/PlotCard";
+import { ActivityControls, PlotCard } from "../components/PlotCard";
 import { StatCard } from "../components/StatCard";
 import { DeferredPlot } from "./DeferredPlot";
 import { MobileProjectMappingSetup, ProjectGrouping } from "./ProjectGrouping";
@@ -229,6 +229,8 @@ function ProjectTimeline({ model, ui, patch }: {
 export default function AndroidDashboard() {
   const [state, setState] = useState<MobileState | null>(null);
   const [ui, setUi] = useState(INITIAL_UI);
+  const [activityWindow, setActivityWindow] = useState(7);
+  const [activityLog, setActivityLog] = useState(true);
   const currentUi = useRef(ui);
   const hiddenPlotSeries = useRef(new Map<string, Set<string>>()).current;
   currentUi.current = ui;
@@ -375,10 +377,10 @@ export default function AndroidDashboard() {
       lifespan: lifespanFigure(model, ui.range, ui.lifespanAll),
       hierarchy: hierarchyFigure(model, ui.range),
       heatmap: heatmapFigure(model, ui.range),
-      events: eventsFigure(model, ui.range),
+      events: eventsFigure(model, ui.range, activityWindow, activityLog),
       taskCounts: taskCountsFigure(model, ui.range),
     };
-  }, [model, ui.tab, ui.range, ui.paceWindow, ui.lifespanAll]);
+  }, [model, ui.tab, ui.range, ui.paceWindow, ui.lifespanAll, activityWindow, activityLog]);
   const { matches, tasksByProject } = useMemo(() => {
     const matches: MobileModel["tasks"] = [];
     const tasksByProject = new Map<string, MobileModel["tasks"]>();
@@ -821,7 +823,7 @@ export default function AndroidDashboard() {
                 <>
                   <p className="muted tiny">Dates and activity hours use your device time zone.</p>
                   <DeferredPlot title="Heatmap of Events by Day and Hour" height={290}><PlotCard title="Heatmap of Events by Day and Hour" figure={analysis.heatmap} height={290} compact help={PLOT_HELP.heatmapEventsByDayHour} /></DeferredPlot>
-                  <DeferredPlot title="Events Over Time" height={310}><MobilePlotCard title="Events Over Time" figure={analysis.events} height={310} help={PLOT_HELP.eventsOverTime} hiddenByTitle={hiddenPlotSeries} /></DeferredPlot>
+                  <DeferredPlot title="Events Over Time" height={310}><MobilePlotCard title="Events Over Time" figure={analysis.events} height={310} help={PLOT_HELP.eventsOverTime} hiddenByTitle={hiddenPlotSeries} actions={<ActivityControls window={activityWindow} logarithmic={activityLog} onWindow={setActivityWindow} onLogarithmic={setActivityLog} />} /></DeferredPlot>
                   <p className="muted tiny">Active-task history is estimated from cached activity and current tasks.</p>
                   <DeferredPlot title="Active Tasks by Priority" height={310}><MobilePlotCard title="Active Tasks by Priority" figure={analysis.taskCounts} height={310} help={PLOT_HELP.taskCountTrend} hiddenByTitle={hiddenPlotSeries} /></DeferredPlot>
                 </>

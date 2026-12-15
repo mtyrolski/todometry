@@ -22,6 +22,21 @@ test.beforeEach(async ({ page }) => {
   } }));
 });
 
+test("desktop activity controls change scale and smoothing", async ({ page }) => {
+  await page.route("**/api/dashboard/home?**", (route) => route.fulfill({ json: {
+    ...home, figures: { eventsOverTime: { data: [{ name: "Added", type: "scatter", mode: "lines", x: ["2026-10-30", "2026-10-31", "2026-11-01"], y: [2, 1, 2], customdata: [2, 0, 4] }], layout: {} } }
+  } }));
+  await page.goto("/");
+  const card = page.getByRole("region", { name: "Events Over Time" });
+  const chart = card.locator(".js-plotly-plot");
+  await expect(chart).toBeVisible();
+  await expect(card.getByLabel("Log scale")).toBeChecked();
+  await expect.poll(() => chart.evaluate((node) => (node as any).layout.yaxis.type)).toBe("log");
+  await card.getByLabel("Log scale").uncheck();
+  await card.getByLabel("Activity smoothing").fill("1");
+  await expect.poll(() => chart.evaluate((node) => (node as any).data[0].y)).toEqual([2, 0, 4]);
+});
+
 test("background reloads recover from temporary errors and keep the last loaded counts", async ({ page }) => {
   await page.clock.install();
   let cachedReads = 0;

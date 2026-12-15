@@ -183,7 +183,28 @@ export function heatmapFigure(model: MobileModel, range: number): PlotlyFigure {
   };
 }
 
-export function eventsFigure(model: MobileModel, range: number): PlotlyFigure {
+export function activityFigure(figure: PlotlyFigure, window: number, logarithmic: boolean): PlotlyFigure {
+  const size = Math.max(1, Math.min(30, Math.floor(window) || 1));
+  return {
+    ...figure,
+    data: figure.data.map((item) => {
+      const trace = item as Record<string, unknown>;
+      if (!Array.isArray(trace.customdata)) return trace;
+      const raw = trace.customdata as number[];
+      let sum = 0;
+      const y = raw.map((value, index) => {
+        sum += value;
+        if (index >= size) sum -= raw[index - size];
+        const average = sum / Math.min(index + 1, size);
+        return logarithmic && average <= 0 ? null : average;
+      });
+      return { ...trace, y, mode: logarithmic ? "lines+markers" : "lines", marker: { ...(trace.marker as object ?? {}), size: 3 }, fill: "none", stackgroup: undefined, hovertemplate: `<b>${String(trace.name)}</b><br>%{x}<br>%{y:.1f} events/day<extra></extra>` };
+    }),
+    layout: { ...figure.layout, yaxis: { ...(figure.layout?.yaxis as object ?? {}), type: logarithmic ? "log" : "linear", rangemode: logarithmic ? "normal" : "tozero", autorange: true } },
+  };
+}
+
+export function eventsFigure(model: MobileModel, range: number, window = 7, logarithmic = true): PlotlyFigure {
   const coverage = confirmedStart(model);
   const daily = (model.plotData?.dailyActivity ?? []).filter((day) => !coverage || day.date >= coverage).sort((a, b) => a.date.localeCompare(b.date));
   if (!daily.length) return empty("No activity recorded yet.");
@@ -192,21 +213,24 @@ export function eventsFigure(model: MobileModel, range: number): PlotlyFigure {
   const byDate = new Map(daily.map((day) => [day.date, day.counts]));
   const x: string[] = [];
   const values = eventTypes.map(() => [] as number[]);
-  const buffers = eventTypes.map(() => [] as number[]);
-  for (let cursor = Math.max(time(daily[0].date), time(start) - 6 * DAY); cursor <= time(end); cursor += DAY) {
+  for (let cursor = Math.max(time(daily[0].date), time(start) - (Math.max(1, Math.min(30, Math.floor(window) || 1)) - 1) * DAY); cursor <= time(end); cursor += DAY) {
     const date = dayString(cursor), counts = byDate.get(date);
     eventTypes.forEach(([type], i) => {
-      buffers[i].push(counts?.[type] ?? 0);
-      if (buffers[i].length > 7) buffers[i].shift();
-      if (date >= start) values[i].push(buffers[i].reduce((sum, value) => sum + value, 0) / buffers[i].length);
+      values[i].push(counts?.[type] ?? 0);
     });
-    if (date >= start) x.push(date);
+    x.push(date);
   }
   if (!x.length) return empty("No activity in this range.");
-  return {
-    data: eventTypes.map(([, label, color], i) => line(label, color, x, values[i], { mode: "lines", stackgroup: "activity", hovertemplate: `${label}<br>%{x}: %{y:.1f} events/day<extra></extra>` })),
-    layout: { showlegend: false, xaxis: { type: "date" }, yaxis: { title: "Events per day", rangemode: "tozero" } },
-  };
+  const smoothed = activityFigure({
+    data: eventTypes.map(([, label, color], i) => line(label, color, x, values[i], { mode: "lines", customdata: values[i] })),
+    layout: { showlegend: false, xaxis: { type: "date" }, yaxis: { title: "Events per day" } },
+  }, window, logarithmic);
+  const offset = x.findIndex((date) => date >= start);
+  if (offset < 0) return empty("No activity in this range.");
+  return { ...smoothed, data: smoothed.data.map((item) => {
+    const trace = item as { x: unknown[]; y: unknown[]; customdata: unknown[] };
+    return { ...trace, x: trace.x.slice(offset), y: trace.y.slice(offset), customdata: trace.customdata.slice(offset) };
+  }) };
 }
 
 export function taskCountsFigure(model: MobileModel, range: number): PlotlyFigure {

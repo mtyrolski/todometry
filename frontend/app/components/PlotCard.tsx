@@ -11,6 +11,16 @@ export type PlotlyFigure = {
   frames?: unknown[];
 };
 
+export function ActivityControls({ window, logarithmic, onWindow, onLogarithmic }: {
+  window: number; logarithmic: boolean; onWindow: (value: number) => void; onLogarithmic: (value: boolean) => void;
+}) {
+  return <div className="activityControls">
+    <label> Smoothing: {window} {window === 1 ? "day" : "days"} <input aria-label="Activity smoothing" type="range" min="1" max="30" step="1" value={window} onChange={(event) => onWindow(Number(event.target.value))} /></label>{" "}
+    <label><input type="checkbox" checked={logarithmic} onChange={(event) => onLogarithmic(event.target.checked)} /> Log scale</label>
+    {logarithmic && <p className="muted tiny">Zero values are hidden on a logarithmic scale.</p>}
+  </div>;
+}
+
 export function PlotCard({
   title,
   figure,

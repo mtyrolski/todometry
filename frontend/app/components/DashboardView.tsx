@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PlotParams } from "react-plotly.js";
 import { Plot } from "./Plot";
-import { PlotCard } from "./PlotCard";
+import { ActivityControls, PlotCard } from "./PlotCard";
+import { activityFigure } from "../lib/mobilePlots";
 import type { PlotlyFigure } from "./PlotCard";
 import { StatCard } from "./StatCard";
 import { LoadingBar } from "./LoadingBar";
@@ -325,6 +326,8 @@ export function DashboardView({
   const { label: syncLabel, title: syncTitle } = useSyncLabel(status);
   const [focusMetricsHeight, setFocusMetricsHeight] = useState<number | null>(null);
   const [lifespanRange, setLifespanRange] = useState<"all" | "period">("all");
+  const [activityWindow, setActivityWindow] = useState(7);
+  const [activityLog, setActivityLog] = useState(true);
   const focusMetricsRef = useRef<HTMLDivElement | null>(null);
   const activityReady = Boolean(status?.activityCache);
   const setupSteps = useMemo(() => {
@@ -495,10 +498,11 @@ export function DashboardView({
     },
     {
       title: "Events Over Time",
-      figure: figures.eventsOverTime,
+      figure: figures.eventsOverTime ? activityFigure(figures.eventsOverTime, activityWindow, activityLog) : figures.eventsOverTime,
       height: 520,
       interactive: true,
-      help: PLOT_HELP.eventsOverTime
+      help: PLOT_HELP.eventsOverTime,
+      actions: <ActivityControls window={activityWindow} logarithmic={activityLog} onWindow={setActivityWindow} onLogarithmic={setActivityLog} />
     }
   ];
   const badgeItems = [
@@ -828,7 +832,7 @@ export function DashboardView({
       {!noData ? (
         <section id="events" className="stack jumpTarget" aria-label="Event trends">
           {eventPlots.map((plot) => (
-            <PlotCard key={`${plot.title}:${plotScope}`} persistViewport {...plot} />
+            <PlotCard key={`${plot.title}:${plotScope}`} persistViewport={plot.title !== "Events Over Time"} {...plot} />
           ))}
           <PlotCard
             key={plotScope}

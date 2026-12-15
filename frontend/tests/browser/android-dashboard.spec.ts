@@ -975,6 +975,7 @@ test("all history is selectable without changing the current week", async ({ pag
 });
 
 test("mobile exposes desktop plots with calendar-accurate totals and respects partial coverage", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-02T12:00:00Z"));
   await page.evaluate(() => window.dispatchEvent(new Event("test-analysis")));
   for (const title of ["Weekly Completion Trend", "Task Lifespans: Time to Completion", "Project Hierarchy", "Heatmap of Events by Day and Hour", "Events Over Time", "Active Tasks by Priority"]) {
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
@@ -1349,6 +1350,7 @@ test("invalid stored grouping draft is ignored without overwriting it", async ({
 });
 
 test("project names do not collide with JavaScript properties or the aggregate", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-02T12:00:00Z"));
   await page.evaluate(() => window.dispatchEvent(new Event("test-special-names")));
   const section = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Completed tasks", exact: true }) });
   const chart = section.locator(".js-plotly-plot");
@@ -1362,6 +1364,23 @@ test("project names do not collide with JavaScript properties or the aggregate",
   expect((await traces()).find((trace) => trace.legendgroup === "project:All projects")?.y).toEqual([4, 0]);
   expect((await traces()).find((trace) => trace.legendgroup === "constructor")?.y).toEqual([2, 0]);
   expect((await traces()).find((trace) => trace.legendgroup === "__proto__")?.y).toEqual([1, 0]);
+});
+
+test("activity chart defaults to log scale and applies the smoothing control", async ({ page }) => {
+  await page.evaluate(() => window.dispatchEvent(new Event("test-analysis")));
+  const card = page.getByRole("region", { name: "Events Over Time" });
+  await card.scrollIntoViewIfNeeded();
+  const chart = card.locator(".js-plotly-plot");
+  await expect(chart).toBeVisible();
+  await expect(card.getByLabel("Log scale")).toBeChecked();
+  await page.setViewportSize({ width: 320, height: 780 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect((await card.getByLabel("Activity smoothing").boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await expect.poll(() => chart.evaluate((node) => (node as any).layout.yaxis.type)).toBe("log");
+  await card.getByLabel("Log scale").uncheck();
+  await card.getByLabel("Activity smoothing").fill("1");
+  await expect.poll(() => chart.evaluate((node) => (node as any).layout.yaxis.type)).toBe("linear");
+  await expect.poll(() => chart.evaluate((node) => (node as any).data.find((trace: any) => trace.name === "Added").y[0])).toBe(7);
 });
 
 

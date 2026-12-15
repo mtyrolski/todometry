@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 
 process.env.TZ = 'Europe/Warsaw';
 const { weekDate, mobileHistoryEnd, completionFigure } = require('../.test-build/lib/mobile.js');
-const { calendarCompletionFigure, eventsFigure, hierarchyFigure, lifespanFigure, paceWindowAvailable, weeklyPaceFigure } = require('../.test-build/lib/mobilePlots.js');
+const { activityFigure, calendarCompletionFigure, eventsFigure, hierarchyFigure, lifespanFigure, paceWindowAvailable, weeklyPaceFigure } = require('../.test-build/lib/mobilePlots.js');
 
 function model(overrides = {}) {
   return {
@@ -43,6 +43,7 @@ test('weekly charts distinguish years and label each point with its full week-en
   for (const cumulative of [false, true]) {
     const figure = completionFigure(longHistory, 0, [], cumulative);
     assert.equal(figure.layout.xaxis.tickformat, '%b %Y');
+    assert.ok(figure.data.length > 0);
     assert.ok(figure.data.every((trace) => trace.hovertemplate.includes('Week ending %{x|%d %b %Y}')));
     assert.equal(figure.data[0].x[0], '2019-11-24');
     assert.equal(figure.data[0].x.at(-1), '2021-01-03');
@@ -61,6 +62,8 @@ test('incomplete history without a start never displays fabricated zeroes or a f
   for (const start of ['', '0000', '2020-02-30']) {
     const value = model(); value.plotData.historyComplete = false; value.plotData.historyStart = start;
     const traces = completionFigure(value, 8, []).data;
+    assert.ok(traces.length > 0);
+    assert.ok(traces.every((trace) => trace.y.length > 0));
     assert.ok(traces.every((trace) => trace.y.every((number) => number === null)));
     assert.equal(paceWindowAvailable(value, 3), false);
   }
@@ -78,6 +81,8 @@ test('a partially refreshed past week is not represented as a completed week', (
 test('an invalid history end does not expose values or forecasts', () => {
   const value = model(); value.plotData.historyAsOf = 'invalid';
   const traces = completionFigure(value, 8, []).data;
+  assert.ok(traces.length > 0);
+  assert.ok(traces.every((trace) => trace.y.length > 0));
   assert.ok(traces.every((trace) => trace.y.every((number) => number === null)));
   assert.equal(traces.some((trace) => trace.line?.dash === 'dash'), false);
 });
@@ -176,9 +181,29 @@ test('weekly pace renders the percentile band without duplicate markers', () => 
 test('event smoothing orders data by local date, filling missing days with zero', () => {
   const value = model();
   value.plotData.dailyActivity = [day('2020-11-03', 0, {}, { added: 3 }), day('2020-11-01', 0, {}, { added: 1 })];
-  const added = eventsFigure(value, 0).data.find((trace) => trace.name === 'Added');
+  const added = eventsFigure(value, 0, 7, false).data.find((trace) => trace.name === 'Added');
   assert.deepEqual(added.x, ['2020-11-01', '2020-11-02', '2020-11-03', '2020-11-04']);
   assert.deepEqual(added.y, [1, 0.5, 4 / 3, 1]);
+});
+
+test('activity smoothing uses raw daily values and log mode hides zeroes', () => {
+  const raw = { data: [{ name: 'Added', customdata: [2, 0, 4], y: [99, 99, 99], fill: 'tonexty' }], layout: { yaxis: { title: 'Events' } } };
+  const linear = activityFigure(raw, 2, false);
+  assert.deepEqual(linear.data[0].y, [2, 1, 2]);
+  assert.equal(linear.layout.yaxis.type, 'linear');
+  const log = activityFigure(raw, 1, true);
+  assert.deepEqual(log.data[0].y, [2, null, 4]);
+  assert.equal(log.layout.yaxis.type, 'log');
+  assert.equal(log.data[0].fill, 'none');
+  assert.deepEqual(raw.data[0].y, [99, 99, 99]);
+});
+
+test('mobile activity smoothing includes days before the selected range', () => {
+  const value = model({ weekStart: '2020-11-02' });
+  value.plotData.dailyActivity = [day('2020-10-25', 0, {}, { added: 4 }), day('2020-10-26', 0, {}, { added: 2 })];
+  const trace = eventsFigure(value, 2, 2, false).data.find((item) => item.name === 'Added');
+  assert.equal(trace.x[0], '2020-10-26');
+  assert.equal(trace.y[0], 3);
 });
 
 test('pace options require covered weeks with a usable baseline', () => {

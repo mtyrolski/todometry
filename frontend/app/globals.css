@@ -1416,6 +1416,12 @@ textarea.textInput {
   align-items: center;
 }
 
+.cardHeader:has(.activityControls) { flex-wrap: wrap; }
+.activityControls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.activityControls label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 48px; }
+.activityControls input[type="range"] { min-height: 48px; max-width: 100%; }
+.activityControls p { flex-basis: 100%; margin: 0; }
+
 .plotRangeActions {
   margin-left: auto;
 }

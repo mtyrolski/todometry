@@ -72,7 +72,7 @@ Sunburst view of the busiest active and archived projects and their subprojects.
   heatmapEventsByDayHour: `Event Heatmap
 Activity intensity by day of week and hour. Darker means more events.`,
   eventsOverTime: `Events Over Time
-Timeline of raw activity actions across the selected range. Completion actions remain visible even if later undone; effective completed-task charts remove ordinary undone completions.`,
+Daily activity actions averaged over the selected smoothing window. The logarithmic scale hides zero values; turn it off to see them. Completion actions remain visible even if later undone; effective completed-task charts remove ordinary undone completions.`,
 };
 
 export const BADGES_HELP = `Priority badges

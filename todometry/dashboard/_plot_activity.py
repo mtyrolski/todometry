@@ -108,6 +108,7 @@ def plot_events_over_time(
             go.Scatter(
                 x=values.index,
                 y=values[activity_type],
+                customdata=daily_counts[activity_type].tolist(),
                 mode="lines+markers" if len(date_range) == 1 else "lines",
                 name=label,
                 fill="tonexty" if index > 0 else "tozeroy",
