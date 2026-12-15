@@ -151,8 +151,10 @@ public class MainActivity extends ComponentActivity {
         .observe(
             this,
             value -> {
+              boolean progressOnly =
+                  state != null && state.syncing && value.syncing && state.model == value.model;
               state = value;
-              publish(false);
+              publish(false, progressOnly);
             });
     getOnBackPressedDispatcher()
         .addCallback(
@@ -171,6 +173,10 @@ public class MainActivity extends ComponentActivity {
   }
 
   private void publish(boolean force) {
+    publish(force, false);
+  }
+
+  private void publish(boolean force, boolean progressOnly) {
     if (!ready || state == null || isFinishing() || isDestroyed()) return;
     try {
       JSONObject payload =
@@ -179,10 +185,15 @@ public class MainActivity extends ComponentActivity {
               .put("preview", BuildConfig.IS_PREVIEW)
               .put("loading", state.loading)
               .put("syncing", state.syncing)
+              .put("historyFraction", state.historyFraction)
               .put("connected", state.connected)
               .put("savedHistory", model.hasSavedHistory())
               .put("demo", state.demo)
               .put("message", state.message);
+      if (progressOnly && renderedModel == state.model) {
+        web.evaluateJavascript(stateEvent(payload, null), null);
+        return;
+      }
       String quotedModel = null;
       if (force || renderedModel != state.model) {
         renderedModel = state.model;

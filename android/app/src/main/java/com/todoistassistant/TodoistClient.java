@@ -22,6 +22,8 @@ final class TodoistClient {
 
   interface Progress {
     void update(String message);
+
+    default void historyWindows(int completed, long total) {}
   }
 
   interface Checkpoint {
@@ -169,6 +171,7 @@ final class TodoistClient {
         long days = historyWindows < RECENT_WINDOWS ? RECENT_WINDOW_DAYS : OLDER_WINDOW_DAYS;
         Instant from = historyStart.minus(Duration.ofDays(days));
         if (from.isBefore(joined)) from = joined;
+        progress.historyWindows(historyWindows, totalWindows);
         fetchActivity(
             merged,
             rounded,
@@ -191,6 +194,7 @@ final class TodoistClient {
           data.put("historyComplete", complete);
           data.put("activities", new JSONArray(merged.values()));
           discardReopenedParents(known, archived, baseline, merged.values());
+          progress.historyWindows(historyWindows, totalWindows);
           checkpoint.save(data);
         }
       }

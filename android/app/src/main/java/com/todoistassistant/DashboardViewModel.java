@@ -26,6 +26,7 @@ public final class DashboardViewModel extends AndroidViewModel {
     final DashboardModel model;
     final boolean loading, syncing, demo, connected;
     final String message;
+    final double historyFraction;
 
     State(
         DashboardModel model,
@@ -34,6 +35,18 @@ public final class DashboardViewModel extends AndroidViewModel {
         boolean demo,
         boolean connected,
         String message) {
+      this(model, loading, syncing, demo, connected, message, -1);
+    }
+
+    State(
+        DashboardModel model,
+        boolean loading,
+        boolean syncing,
+        boolean demo,
+        boolean connected,
+        String message,
+        double historyFraction) {
+      this.historyFraction = historyFraction;
       this.model = model;
       this.loading = loading;
       this.syncing = syncing;
@@ -245,20 +258,35 @@ public final class DashboardViewModel extends AndroidViewModel {
                     }
                   }
                   JSONObject previousSnapshot = previous;
+                  // Show the first usable checkpoint, then keep the WebView stable.
+                  // Cancellation and errors always return the newest durable model.
+                  TodoistClient.Progress progress =
+                      new TodoistClient.Progress() {
+                        private DashboardModel displayed = visible;
+                        private double historyFraction = -1;
+
+                        @Override
+                        public void historyWindows(int completed, long total) {
+                          historyFraction = total > 0 ? (double) completed / total : -1;
+                        }
+
+                        @Override
+                        public void update(String message) {
+                          if (displayed == null) displayed = savedModel;
+                          post(
+                              request,
+                              new State(
+                                  displayed,
+                                  false,
+                                  true,
+                                  false,
+                                  !token.isEmpty(),
+                                  message,
+                                  historyFraction));
+                        }
+                      };
                   TodoistClient client =
-                      new TodoistClient(
-                          active,
-                          Clock.systemDefaultZone(),
-                          message ->
-                              post(
-                                  request,
-                                  new State(
-                                      savedModel == null ? visible : savedModel,
-                                      false,
-                                      true,
-                                      false,
-                                      !token.isEmpty(),
-                                      message)));
+                      new TodoistClient(active, Clock.systemDefaultZone(), progress);
                   JSONObject next =
                       client.snapshot(
                           previousSnapshot,
@@ -268,23 +296,13 @@ public final class DashboardViewModel extends AndroidViewModel {
                             if (previousSnapshot.has("syncedAt")
                                 && !(owner.equals(partial.optString("userId"))
                                     || (owner.isEmpty() && trustLegacy))) return;
+                            progress.update("Saving history on this device…");
                             commitSnapshot(
-                                new JSONObject(partial.toString()), requestedToken, request);
+                                new JSONObject(partial.toString()), requestedToken, request, null);
                           });
-                  post(
-                      request,
-                      new State(
-                          visible,
-                          false,
-                          true,
-                          false,
-                          !token.isEmpty(),
-                          "Preparing your dashboard…"));
-                  post(
-                      request,
-                      new State(
-                          visible, false, true, false, !token.isEmpty(), "Saving on this device…"));
-                  DashboardModel model = commitSnapshot(next, requestedToken, request);
+                  progress.historyWindows(0, 0);
+                  progress.update("Preparing your dashboard…");
+                  DashboardModel model = commitSnapshot(next, requestedToken, request, progress);
                   post(
                       request,
                       new State(
@@ -359,7 +377,8 @@ public final class DashboardViewModel extends AndroidViewModel {
     }
   }
 
-  private DashboardModel commitSnapshot(JSONObject next, String requestedToken, int request)
+  private DashboardModel commitSnapshot(
+      JSONObject next, String requestedToken, int request, TodoistClient.Progress progress)
       throws Exception {
     try {
       return worker
@@ -372,6 +391,7 @@ public final class DashboardViewModel extends AndroidViewModel {
                 }
                 try {
                   DashboardModel model = new DashboardModel(next, Clock.systemDefaultZone());
+                  if (progress != null) progress.update("Saving on this device…");
                   store.save(
                       next,
                       requestedToken,

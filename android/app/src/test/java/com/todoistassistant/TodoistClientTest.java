@@ -531,8 +531,22 @@ public class TodoistClientTest {
           }
         };
     List<JSONObject> checkpoints = new ArrayList<>();
+    List<Integer> completedWindows = new ArrayList<>();
+    TodoistClient.Progress progress =
+        new TodoistClient.Progress() {
+          @Override
+          public void update(String message) {
+            messages.add(message);
+          }
+
+          @Override
+          public void historyWindows(int completed, long total) {
+            assertEquals(43, total);
+            completedWindows.add(completed);
+          }
+        };
     JSONObject result =
-        new TodoistClient(fake, CLOCK, messages::add)
+        new TodoistClient(fake, CLOCK, progress)
             .snapshot(
                 new JSONObject(), false, data -> checkpoints.add(new JSONObject(data.toString())));
     assertTrue(result.getBoolean("historyComplete"));
@@ -542,6 +556,12 @@ public class TodoistClientTest {
     assertEquals(joined, fromDates.get(fromDates.size() - 1));
     for (int i = 1; i < fromDates.size(); i++) assertEquals(fromDates.get(i - 1), toDates.get(i));
     assertEquals(fromDates.size() - 1, checkpoints.size());
+    assertEquals(Integer.valueOf(0), completedWindows.get(0));
+    assertEquals(Integer.valueOf(43), completedWindows.get(completedWindows.size() - 1));
+    for (int i = 1; i < completedWindows.size(); i++) {
+      int delta = completedWindows.get(i) - completedWindows.get(i - 1);
+      assertTrue(delta == 0 || delta == 1);
+    }
     assertTrue(messages.get(0).contains("Checking"));
     assertTrue(messages.stream().anyMatch(message -> message.startsWith("History 1/43 · ")));
     assertTrue(messages.stream().anyMatch(message -> message.startsWith("History 43/43 · ")));
