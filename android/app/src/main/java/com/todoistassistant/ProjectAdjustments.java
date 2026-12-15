@@ -245,7 +245,16 @@ final class ProjectAdjustments {
     private String rootLabel(JSONObject project) {
       String name = project.optString("name", "Unknown project");
       String id = project.optString("id");
-      for (String other : idsByName.getOrDefault(name, Collections.emptyList()))
+      List<String> matches = idsByName.getOrDefault(name, Collections.emptyList());
+      if (matches.size() == 2 && promoted.contains(name) && name.equals(mappings.optString(name))) {
+        JSONObject other = projects.get(matches.get(0).equals(id) ? matches.get(1) : matches.get(0));
+        JSONObject active = isPromoted(project) ? other : project;
+        if (isPromoted(project) != isPromoted(other)
+            && TodoistClient.parentId(active).isEmpty()
+            && !projectMappings.has(id)
+            && !projectMappings.has(other.optString("id"))) return name;
+      }
+      for (String other : matches)
         if (!id.equals(projects.get(other).optString("id"))) return name + " · " + id;
       return name;
     }

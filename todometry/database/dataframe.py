@@ -373,6 +373,23 @@ def resolve_project_hierarchy(
         else name
         for project_id, name in names.items()
     }
+    # An explicit self-name and archived bucket can span two generations
+    # of one project. Keep the physical labels and IDs distinct in the tree.
+    shared_reports: set[str] = set()
+    for archived_id in promoted:
+        name = names[archived_id]
+        current_id = legacy_target_ids.get(name)
+        if (
+            name_counts[name] == 2
+            and adjustments.mappings.get(name) == name
+            and current_id is not None
+            and not projects[current_id].is_archived
+            and parents[current_id] is None
+            and archived_id not in id_targets
+            and current_id not in id_targets
+        ):
+            shared_reports.update((archived_id, current_id))
+
     groups: dict[str, ProjectGroup] = {}
     adjusted_projects: set[str] = set()
     for project_id in projects:
@@ -390,7 +407,9 @@ def resolve_project_hierarchy(
                 groups[project_id] = alias
                 continue
 
-        groups[project_id] = ProjectGroup(root_id, labels[root_id])
+        groups[project_id] = ProjectGroup(
+            root_id, names[root_id] if root_id in shared_reports else labels[root_id]
+        )
     for project_id, root in original_roots.items():
         groups.setdefault(project_id, groups[str(root.id)])
 

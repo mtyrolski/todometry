@@ -373,3 +373,35 @@ def test_load_project_adjustments_rejects_non_literal_code(monkeypatch, tmp_path
 
     with pytest.raises(ValueError, match="literal assignments"):
         dataframe_module.load_project_adjustments("evil.py")
+
+
+def test_promoted_archive_and_current_root_share_only_explicit_named_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    specs = [
+        ProjectSpec("old", "Health", True),
+        ProjectSpec("child", "Exercise", True, "old", "old"),
+        ProjectSpec("current", "Health", False),
+    ]
+    report = _load_adjusted_activity(
+        monkeypatch,
+        specs,
+        ("old", "child", "current"),
+        dataframe_module.ProjectAdjustments({"Health": "Health"}, ["Health"], {}),
+    )
+    assert report.groupby("root_project_name").size().to_dict() == {"Health": 3}
+    assert report.groupby("root_project_id").size().to_dict() == {
+        "old": 2,
+        "current": 1,
+    }
+
+    separate = _load_adjusted_activity(
+        monkeypatch,
+        specs,
+        ("old", "child", "current"),
+        dataframe_module.ProjectAdjustments({}, ["Health"], {}),
+    )
+    assert separate.groupby("root_project_name").size().to_dict() == {
+        "Health · old": 2,
+        "Health · current": 1,
+    }

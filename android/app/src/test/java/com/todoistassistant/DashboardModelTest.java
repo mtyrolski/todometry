@@ -60,6 +60,17 @@ public class DashboardModelTest {
   }
 
   @Test
+  public void promotedArchiveSharesAnExplicitReportWithItsCurrentRoot() throws Exception {
+    JSONObject old = new JSONObject().put("id", "old").put("name", "Health").put("is_archived", true);
+    JSONObject live = new JSONObject().put("id", "live").put("name", "Health");
+    Map<String, JSONObject> projects = Map.of("old", old, "live", live);
+    JSONObject names = new JSONObject().put("Health", "Health");
+    for (String id : projects.keySet()) {
+      assertEquals("Health", adjustedRootName(id, projects, names, new JSONObject(), Set.of("Health")));
+    }
+  }
+
+  @Test
   public void habitsMatchBackendCompletionAndRescheduleFixture() throws Exception {
     java.nio.file.Path fixturePath =
         java.nio.file.Paths.get(System.getProperty("completionFixtures"))

@@ -495,6 +495,12 @@ def _home_payload(
         for project in archived_projects
         if hierarchy.groups[str(project.id)].root_id == str(project.id)
     }
+    # A report shared with a live root still needs a current-period forecast.
+    archived_plot_projects.difference_update(
+        hierarchy.groups[str(project.id)].name
+        for project in active_projects
+        if hierarchy.groups[str(project.id)].root_id == str(project.id)
+    )
     always_visible_projects = {
         hierarchy.groups[project_id].name
         for project_id in hierarchy.explicit_roots | hierarchy.promoted_roots
