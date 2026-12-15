@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from dataclasses import asdict
 
 from todometry.core.completions import reconcile_completions, effective_completion_mask
 from todometry.core.types import Event, EventEntry, events_to_dataframe
@@ -82,8 +83,9 @@ def test_projection_does_not_modify_cache_objects():
         event("1", "completed", "2026-10-01"),
         event("2", "uncompleted", "2026-10-02"),
     }
-    reconcile_completions(events)
-    assert {e.event_type for e in events} == {"completed", "uncompleted"}
+    before = sorted((asdict(e) for e in events), key=lambda e: e["id"])
+    assert [e.id for e in reconcile_completions(events)] == ["2"]
+    assert sorted((asdict(e) for e in events), key=lambda e: e["id"]) == before
 
 
 def test_shared_android_completion_scenarios():

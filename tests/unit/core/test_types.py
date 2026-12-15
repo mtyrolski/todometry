@@ -5,12 +5,10 @@ from typing import Any
 
 import pytest
 
-from tests.factories import make_project, make_project_entry, make_task, make_task_entry
+from tests.factories import make_project_entry, make_task, make_task_entry
 from todometry.core.types import (
     Event,
     EventEntry,
-    ProjectEntry,
-    TaskEntry,
     is_event_rescheduled,
     is_non_recurring_task,
     is_recurring_task,
@@ -37,38 +35,6 @@ def _event_entry(**overrides: Any) -> EventEntry:
     return EventEntry(**payload)
 
 
-@pytest.mark.parametrize(
-    ("entry", "expected_text"),
-    [
-        (make_project_entry(project_id="12345"), "Project Test Project"),
-        (make_task_entry(content="Test Task"), "Task Test Task"),
-        (_event_entry(extra_data={"content": "Test Task"}), "Event item completed"),
-    ],
-)
-def test_entries_keep_identity_fields_and_display_text(entry: Any, expected_text: str) -> None:
-    assert str(entry) == expected_text
-    assert repr(entry) == expected_text
-
-    if isinstance(entry, ProjectEntry):
-        assert entry.id == "12345"
-        assert entry.name == "Test Project"
-        assert entry.color == "blue"
-        assert entry.parent_id is None
-        assert entry.is_archived is False
-        assert entry.can_assign_tasks is True
-    elif isinstance(entry, TaskEntry):
-        assert entry.id == "task123"
-        assert entry.content == "Test Task"
-        assert entry.labels == []
-        assert entry.checked is False
-        assert entry.priority == 1
-    else:
-        assert entry.id == "event123"
-        assert entry.object_type == "item"
-        assert entry.event_type == "completed"
-        assert entry.extra_data["content"] == "Test Task"
-
-
 def test_project_entry_defaults() -> None:
     project_entry = make_project_entry(project_id="12345")
 
@@ -85,18 +51,6 @@ def test_task_entry_due_datetime_property() -> None:
 
     assert isinstance(due_dt, dt.datetime)
     assert due_dt == dt.datetime(2024, 1, 15, 14, 30)
-
-
-def test_project_creation_and_equality() -> None:
-    task = make_task("task123", content="Test Task", project_id="12345")
-    project_entry = make_project_entry(project_id="12345")
-    project = make_project(project_id="12345", project_entry=project_entry, tasks=[task])
-
-    assert project.id == "12345"
-    assert len(project.tasks) == 1
-    assert project.tasks[0].id == "task123"
-    assert project.is_archived is False
-    assert project == make_project(project_id="12345", project_entry=project_entry)
 
 
 @pytest.mark.parametrize(

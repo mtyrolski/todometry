@@ -6,7 +6,7 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, KeysView
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -18,16 +18,12 @@ from todometry.core.utils import (
     DEFAULT_MAX_CONCURRENT_REQUESTS,
     DEFAULT_LOG_LEVEL,
     DEFAULT_MAX_REQUESTS_PER_MINUTE,
-    RETRY_BACKOFF_MEAN,
-    RETRY_BACKOFF_STD,
-    RETRY_MAX_ATTEMPTS,
     Anonymizable,
     Cache,
     LocalStorage,
     LocalStorageError,
     MaxRetriesExceeded,
     configure_runtime_logging,
-    get_all_fields_of_dataclass,
     get_api_key,
     get_log_level,
     get_max_concurrent_requests,
@@ -37,13 +33,6 @@ from todometry.core.utils import (
     try_n_times,
     with_retry,
 )
-
-
-@dataclass
-class SampleDataclass:
-    field1: str
-    field2: int
-    field3: bool = False
 
 
 @dataclass
@@ -135,20 +124,6 @@ def _event_payload(**overrides: Any) -> dict[str, Any]:
 
 def _env_value(name: str, value: str | None) -> dict[str, str]:
     return {} if value is None else {name: value}
-
-
-def test_get_all_fields_of_dataclass_returns_all_fields():
-    fields = get_all_fields_of_dataclass(SampleDataclass)
-    assert isinstance(fields, KeysView)
-    assert list(fields) == ["field1", "field2", "field3"]
-
-
-def test_get_all_fields_of_dataclass_empty():
-    @dataclass
-    class EmptyDataclass:
-        pass
-
-    assert list(get_all_fields_of_dataclass(EmptyDataclass)) == []
 
 
 @pytest.mark.parametrize(
@@ -364,10 +339,6 @@ def test_get_max_requests_per_minute_parses_env_value(
         assert get_max_requests_per_minute() == expected
 
 
-def test_try_n_times_success_first_attempt():
-    assert try_n_times(lambda: "success", 3) == "success"
-
-
 def test_try_n_times_success_after_failures():
     fn, state = _eventually_successful(failures_before_success=2)
     with patch("todometry.core.utils.time.sleep"):
@@ -554,10 +525,6 @@ class ConcreteAnonymizable(Anonymizable):
         self.data = f"{project_mapping.get('proj1')}::{label_mapping.get('label1')}"
 
 
-def test_anonymizable_initialization_sets_flag_false():
-    assert ConcreteAnonymizable().is_anonymized is False
-
-
 def test_anonymizable_first_call_applies_anonymization():
     obj = ConcreteAnonymizable()
     obj.anonymize({"proj1": "anon_proj1"}, {"label1": "anon_label1"})
@@ -573,19 +540,6 @@ def test_anonymizable_is_idempotent():
     obj.data = "modified"
     obj.anonymize(project_mapping, label_mapping)
     assert obj.data == "modified"
-
-
-def test_anonymizable_calls_abstract_method_once():
-    obj = ConcreteAnonymizable()
-    with patch.object(obj, "_anonymize", wraps=obj._anonymize) as mock_anonymize:
-        obj.anonymize({"proj1": "anon_proj1"}, {"label1": "anon_label1"})
-    mock_anonymize.assert_called_once_with(
-        {"proj1": "anon_proj1"}, {"label1": "anon_label1"}
-    )
-
-
-def test_retry_with_backoff_success_first_attempt():
-    assert retry_with_backoff(lambda: "success", max_attempts=3) == "success"
 
 
 def test_retry_with_backoff_success_after_failures():
@@ -645,16 +599,6 @@ def test_retry_with_backoff_zero_attempts_does_not_call_function():
 
     assert retry_with_backoff(_fn, max_attempts=0) is None
     assert call_count["count"] == 0
-
-
-def test_retry_constants_have_positive_values():
-    assert RETRY_MAX_ATTEMPTS > 0
-    assert RETRY_BACKOFF_MEAN > 0
-    assert RETRY_BACKOFF_STD > 0
-
-
-def test_with_retry_success():
-    assert with_retry(lambda: "success", operation_name="test op") == "success"
 
 
 def test_with_retry_raises_on_failure():

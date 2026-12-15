@@ -33,6 +33,8 @@ public class CompletionLedgerTest {
                 event("2", "uncompleted", "2026-10-02", null),
                 event("3", "completed", "2026-10-03", null)));
     assertEquals(2, result.size());
+    assertEquals("1", result.get(0).id);
+    assertEquals("3", result.get(1).id);
   }
 
   @Test
