@@ -72,12 +72,12 @@ forecasts extend to the end of their week, month or quarter.
 
 ## Activity smoothing
 
-Desktop and Android use the same normalized exponential average in
-`frontend/app/lib/mobilePlots.ts`. For span N, each older day has
-`(N − 1) / (N + 1)` times the weight of the next day. The default seven-day
-span gives yesterday 75% of today’s weight. One day shows raw counts.
-The log display shifts the average by one so zero stays visible.
-Hover labels use the original event units.
+Desktop and Android use raw daily counts and a centered Gaussian filter in
+`frontend/app/lib/mobilePlots.ts`. For span N above one, the standard deviation
+is N/3 days. Weights stop N days from the sample and normalize over available
+days at the edges. Recent estimates change as new days arrive. One day shows
+raw counts. The log display adds one after smoothing so zero stays visible.
+Hover labels include both raw counts and the daily trend.
 
 ## Project mapping and Android
 

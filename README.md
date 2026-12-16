@@ -20,14 +20,16 @@ five projects. The Android demo generates a fresh example relative to today.
 
 ## Follow a project through a busy month
 
-![Eight weeks of additions, completions, edits and reschedules around a mid-November launch](img/events.webp)
+![Activity around the Atlas launch with all six event types selected and eight-day smoothing](img/events.webp)
 
 Around the Atlas launch in mid-November, additions slow down as completions
 rise. To investigate a pattern like this in your own history:
 
 1. **Events Over Time** — select **1d** for raw counts or increase the smoothing
-   span up to **30d**. The default **7d** exponential average gives recent days
-   more weight. The log scale includes zero and labels stay in events per day.
+   span up to **30d**. The default **7d** trend weights nearby days on both sides.
+   The latest points can change as new days arrive. Select event types above
+   the chart and hover or tap to compare the trend with the daily count.
+   The chart opens with additions and completion actions selected.
 2. **Activity History** — open a week, day or custom range. Check **Sync coverage**
    to tell a quiet day from a gap in the downloaded history.
 3. **Project Timeline** — follow active and archived projects. Use **Project
