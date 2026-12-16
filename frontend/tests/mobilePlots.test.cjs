@@ -183,13 +183,19 @@ test('event smoothing orders data by local date, filling missing days with zero'
   value.plotData.dailyActivity = [day('2020-11-03', 0, {}, { added: 3 }), day('2020-11-01', 0, {}, { added: 1 })];
   const added = eventsFigure(value, 0, 7, false).data.find((trace) => trace.name === 'Added');
   assert.deepEqual(added.x, ['2020-11-01', '2020-11-02', '2020-11-03', '2020-11-04']);
-  assert.deepEqual(added.y, [1, 0.5, 4 / 3, 1]);
+  assert.deepEqual(added.y, [1, 3 / 7, 57 / 37, 171 / 175]);
+});
+
+test('a spike decays beyond the selected span without a sudden cutoff', () => {
+  const raw = { data: [{ customdata: [...Array(60).fill(0), 16, 0, 0, 0, 0] }] };
+  const trace = activityFigure(raw, 3, false).data[0];
+  assert.deepEqual(trace.y.slice(-5), [8, 4, 2, 1, 0.5]);
 });
 
 test('activity smoothing uses raw daily values and log mode keeps zeroes and labels in event units', () => {
   const raw = { data: [{ name: 'Added', customdata: [2, 0, 4], y: [99, 99, 99], fill: 'tonexty' }], layout: { yaxis: { title: 'Events' } } };
   const linear = activityFigure(raw, 2, false);
-  assert.deepEqual(linear.data[0].y, [2, 1, 2]);
+  assert.deepEqual(linear.data[0].text, ['2', '0.5', '2.92']);
   assert.equal(linear.layout.yaxis.type, 'linear');
   const log = activityFigure(raw, 1, true);
   assert.deepEqual(log.data[0].y, [3, 1, 5]);
@@ -203,10 +209,16 @@ test('activity smoothing uses raw daily values and log mode keeps zeroes and lab
 
 test('mobile activity smoothing includes days before the selected range', () => {
   const value = model({ weekStart: '2020-11-02' });
-  value.plotData.dailyActivity = [day('2020-10-25', 0, {}, { added: 4 }), day('2020-10-26', 0, {}, { added: 2 })];
+  value.plotData.dailyActivity = [
+    day('2020-10-24', 0, {}, { added: 10 }),
+    day('2020-10-25', 0, {}, { added: 4 }),
+    day('2020-10-26', 0, {}, { added: 2 })
+  ];
   const trace = eventsFigure(value, 2, 2, false).data.find((item) => item.name === 'Added');
   assert.equal(trace.x[0], '2020-10-26');
-  assert.equal(trace.y[0], 3);
+  assert.equal(trace.text[0], '3.08');
+  const full = eventsFigure(value, 0, 2, false).data.find((item) => item.name === 'Added');
+  assert.deepEqual(trace.y, full.y.slice(2));
 });
 
 test('pace options require covered weeks with a usable baseline', () => {

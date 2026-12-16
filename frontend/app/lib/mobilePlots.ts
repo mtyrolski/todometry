@@ -190,7 +190,9 @@ function smoothingDays(days: number) {
 // Plotly cannot place zero on a log axis. Shift coordinates by one, keeping
 // labels, hover values and the original daily counts in event units.
 export function activityFigure(figure: PlotlyFigure, days: number, logarithmic: boolean, offset = 0): PlotlyFigure {
-  const size = smoothingDays(days);
+  // EMA span: each older day has this fraction of the next day's weight.
+  // Normalize over observed days so the first sample has no invented history.
+  const decay = 1 - 2 / (smoothingDays(days) + 1);
   let peak = 0;
   const data = figure.data.map((item) => {
     const trace = item as Record<string, unknown>;
@@ -198,12 +200,12 @@ export function activityFigure(figure: PlotlyFigure, days: number, logarithmic: 
     const raw = trace.customdata as number[];
     const y: number[] = [];
     const text: string[] = [];
-    let sum = 0;
+    let weighted = 0, weight = 0;
     for (let i = 0; i < raw.length; i++) {
-      sum += raw[i];
-      if (i >= size) sum -= raw[i - size];
+      weighted = raw[i] + decay * weighted;
+      weight = 1 + decay * weight;
       if (i < offset) continue;
-      const average = sum / Math.min(i + 1, size);
+      const average = weighted / weight;
       peak = Math.max(peak, average);
       y.push(logarithmic ? average + 1 : average);
       text.push(Number(average.toFixed(2)).toString());
@@ -243,7 +245,9 @@ export function eventsFigure(model: MobileModel, range: number, window = 7, loga
   const byDate = new Map(daily.map((day) => [day.date, day.counts]));
   const x: string[] = [];
   const values = eventTypes.map(() => [] as number[]);
-  for (let cursor = Math.max(time(daily[0].date), time(start) - (smoothingDays(window) - 1) * DAY); cursor <= time(end); cursor += DAY) {
+  // At 18 spans the remaining weight is below 3e-16. Bound work on short views.
+  const warmup = window <= 1 ? 0 : 18 * smoothingDays(window);
+  for (let cursor = Math.max(time(daily[0].date), time(start) - warmup * DAY); cursor <= time(end); cursor += DAY) {
     const date = dayString(cursor), counts = byDate.get(date);
     eventTypes.forEach(([type], i) => {
       values[i].push(counts?.[type] ?? 0);
