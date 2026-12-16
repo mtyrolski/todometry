@@ -70,6 +70,15 @@ projection when the original event ledger is unavailable. Hierarchy playback
 loads on demand. The selected dates set the History viewport. Overview
 forecasts extend to the end of their week, month or quarter.
 
+## Activity smoothing
+
+Desktop and Android use the same normalized exponential average in
+`frontend/app/lib/mobilePlots.ts`. For span N, each older day has
+`(N − 1) / (N + 1)` times the weight of the next day. The default seven-day
+span gives yesterday 75% of today’s weight. One day shows raw counts.
+The log display shifts the average by one so zero stays visible.
+Hover labels use the original event units.
+
 ## Project mapping and Android
 
 The shared React wizard selects main projects and assigns other active or
@@ -87,6 +96,10 @@ the saved label. Saved rules survive missing metadata. Python skips an
 unavailable ID target while projecting data and rejects the edge that would
 close a cycle. Archive-parent names also scope the desktop's supplemental
 archive scans.
+
+A name mapped to itself can combine one current root and one explicitly
+promoted archive of that name in activity reports. The project tree retains
+both IDs. Individual ID rules take precedence.
 
 Android packages the shared React UI in a WebView. Native code owns account
 state, Todoist sync and local snapshot storage. Guided setup opens after a

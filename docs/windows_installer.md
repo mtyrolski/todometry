@@ -1,19 +1,19 @@
-# Windows installer build (MSI)
+# Install todometry on Windows
 
 This repository ships a Windows packaging pipeline that bundles the Python backend with PyInstaller and the Next.js dashboard with a standalone Node runtime, then builds an MSI via WiX.
 
-## End user install (Windows 10/11)
+## Windows 10 and 11
 
-1. Download `TodometrySetup.exe` from GitHub Releases (recommended).
-   - If you only have the MSI, download `todometry-<version>.msi` instead.
-2. Double-click the installer. If SmartScreen appears, click "More info" -> "Run anyway".
+1. When available, download `TodometrySetup.exe` from GitHub Releases.
+   - For managed installations, use `todometry-<version>.msi` with the prerequisites installed.
+2. Double-click the installer. Check the source and publisher before continuing.
 3. Choose an install directory (default: `C:\Program Files\TodoistAssistant`) and finish the wizard.
    - You can toggle the desktop shortcut.
 4. Launch todometry from the Start Menu or Desktop shortcut.
 5. On first run you will see a guided setup overlay:
    - Step 1: paste your Todoist API token (validated immediately).
    - Step 2: optional project hierarchy adjustments (map archived projects to parents).
-6. You can change the token later in Control Panel -> Settings, and adjust mappings in Control Panel -> Project Adjustments.
+6. You can change the token later in Control Panel -> Settings, and adjust mappings in Project Adjustments.
 
 Manual token setup (optional):
 `C:\ProgramData\Todometry\.env` is created on first run. If you prefer, you can edit it directly.
@@ -43,8 +43,8 @@ msiexec /x todometry-<version>.msi /qn /norestart
 ### Launch flags
 
 ```powershell
-"C:\Program Files\TodoistAssistant\todometry.exe" --no-frontend
-"C:\Program Files\TodoistAssistant\todometry.exe" --api-port 8001 --frontend-port 3001
+& "C:\Program Files\TodoistAssistant\todometry.exe" --no-frontend
+& "C:\Program Files\TodoistAssistant\todometry.exe" --api-port 8001 --frontend-port 3001
 ```
 
 ## Settings and data locations
@@ -53,7 +53,7 @@ msiexec /x todometry-<version>.msi /qn /norestart
 - Writable data/config: `C:\ProgramData\Todometry`
   - `config\` (YAML configuration)
   - `.env` (created on first launch)
-  - `logs\` (runtime logs and installer logs)
+  - `logs\` (runtime logs)
 
 ## Installer logs (verbose)
 
@@ -65,81 +65,16 @@ If the installer fails, check the logs in:
 
 These logs are intentionally verbose to help troubleshoot installation issues.
 
-## Prerequisites
+## Uninstall and upgrades
 
-- Windows 10/11 build machine
-- Python 3.11+ and `uv`
-- Node.js 20+ (build-time only)
-- WiX Toolset v3.11+ (`candle.exe`, `light.exe`, `heat.exe` on PATH)
+Default uninstall preserves the data directory. Back up your files before
+requesting explicit removal. The MSI excludes upgrades from that removal.
+See [uninstall behavior](windows_uninstall_behavior.md) and the
+[prerequisite and repair checks](windows_prereq_test_matrix.md).
 
-Install Python deps (including PyInstaller):
+## Building and signing
 
-```powershell
-uv sync --group build
-```
-
-## Build
-
-From the repo root:
-
-```powershell
-uv run python3 -m scripts.build_windows
-```
-
-Skip dashboard packaging:
-
-```powershell
-uv run python3 -m scripts.build_windows --no-dashboard
-```
-
-Output:
-
-```
-dist\windows\TodometrySetup.exe
-dist\windows\todometry-<version>.msi
-```
-
-## Runtime layout
-
-- Install dir: `C:\Program Files\TodoistAssistant`
-- Writable data/config: `C:\ProgramData\Todometry`
-  - `config\` (YAML configuration)
-  - `.env` (created from `config\.env.template` on first launch)
-End users do not need Python installed; the MSI bundles the runtime via PyInstaller.
-
-The launcher sets:
-
-- `TODOIST_CONFIG_DIR`
-- `TODOIST_CACHE_DIR`
-
-## Notes
-
-- The build script bundles a Node.js runtime when the dashboard is included; pass `--no-dashboard` to skip frontend packaging.
-- The Start Menu/Desktop shortcut launches the API + Next.js dashboard and opens `http://127.0.0.1:3000`.
-- To skip the Desktop shortcut, install with `msiexec /i todometry-<version>.msi INSTALLDESKTOPSHORTCUT=0`.
-- Uninstall removes the installed files and the ProgramData folder used by the app.
-- Installer ACLs use WiX `WIX_ACCOUNT_USERS` to resolve the localized Built-in Users group; avoid hardcoding `BUILTIN\\Users` in WiX sources to keep non-English Windows installs working.
-
-## macOS build notes
-
-- The macOS smoke tests install the CLI pkg and check its help and version, then launch the app bundle on ephemeral API and frontend ports and verify both services.
-
-## Code signing
-
-The Windows MSI is unsigned by default, which is why SmartScreen/UAC show “Unknown publisher”. When you sign the PyInstaller executable and MSI with a trusted code signing certificate, those warnings go away and end users can keep using the single `TodometrySetup.exe` bootstrapper (the cabinet is embedded with the installer via `windows/installer/product.wxs`, so there is no separate `cab1.cab` file to carry alongside the MSI).
-
-### Local builds
-
-Before running `uv run python -m scripts.build_windows`, populate the following environment variables:
-
-```powershell
-$env:WINDOWS_SIGNING_CERTIFICATE = "C:\path\to\certificate.pfx"
-$env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD = "pfx-password"
-uv run python -m scripts.build_windows
-```
-
-`WINDOWS_SIGNING_TIMESTAMP_URL` can override the default timestamp server (`http://timestamp.digicert.com`), and `WINDOWS_SIGNTOOL_PATH` points to a custom `signtool.exe` when it is not on `PATH`. Providing the PFX and password causes the build script to sign `todometry.exe` before WiX stages it and to sign the final MSI after `light.exe` finishes.
-
-### GitHub Actions
-
-Store the base64-encoded PFX in a secret like `WINDOWS_SIGNING_CERTIFICATE` and keep the password in `WINDOWS_SIGNING_CERTIFICATE_PASSWORD`. The Windows installer workflow can decode the certificate into the workspace, export those environment variables, and then the `uv run python -m scripts.build_windows` step automatically signs both artifacts during the build. Once the release bootstrapper and MSI carry that signature, Windows no longer treats them as unknown publisher downloads.
+Follow the [Windows build guide](BUILDING.md#windows-build).
+The bootstrapper installs the Visual C++ runtime when required. The packaged
+dashboard includes Python and Node.js. The Start Menu shortcut opens
+<http://127.0.0.1:3000>.
