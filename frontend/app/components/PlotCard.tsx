@@ -139,7 +139,7 @@ export const PlotCard = memo(function PlotCard({
                 margin: {
                   l: Math.max(compact ? 32 : 56, toNumber(margin.l, compact ? 32 : 56)),
                   r: Math.max(compact ? 12 : 24, toNumber(margin.r, compact ? 12 : 24)),
-                  t: Math.max(compact ? (legendContent ? 12 : 48) : 76, toNumber(margin.t, compact ? (legendContent ? 12 : 48) : 76)),
+                  t: Math.max(legendContent ? 12 : compact ? 48 : 76, toNumber(margin.t, 0)),
                   b: Math.max(compact ? 36 : 58, toNumber(margin.b, compact ? 36 : 58))
                 },
                 xaxis: withTitleStandoff(compact ? { showgrid: false, ...xaxis, ...(Array.isArray(xaxis.categoryarray) ? { tickangle: 0 } : {}) } : xaxis, 18),

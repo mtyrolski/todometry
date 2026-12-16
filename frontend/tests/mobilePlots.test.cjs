@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 
 process.env.TZ = 'Europe/Warsaw';
 const { weekDate, mobileHistoryEnd, completionFigure } = require('../.test-build/lib/mobile.js');
-const { activityFigure, calendarCompletionFigure, eventsFigure, hierarchyFigure, lifespanFigure, paceWindowAvailable, weeklyPaceFigure } = require('../.test-build/lib/mobilePlots.js');
+const { activityFigure, calendarCompletionFigure, eventsFigure, heatmapFigure, hierarchyFigure, lifespanFigure, taskCountsFigure, paceWindowAvailable, weeklyPaceFigure } = require('../.test-build/lib/mobilePlots.js');
 
 function model(overrides = {}) {
   return {
@@ -129,7 +129,10 @@ test('deep project hierarchy keeps all completions while initially limiting visi
   ];
   const figure = hierarchyFigure(value, 0), trace = figure.data[0];
   assert.equal(trace.maxdepth, 2);
-  assert.equal(trace.values.reduce((sum, count) => sum + count, 0), 6);
+  assert.equal(trace.branchvalues, 'total');
+  assert.equal(trace.values[trace.ids.indexOf('root:Work')], 6);
+  assert.equal(trace.values[trace.ids.indexOf('project:child')], 3);
+  assert.equal(trace.values[trace.ids.indexOf('project:grandchild')], 1);
   assert.ok(trace.ids.includes('project:grandchild'));
   assert.equal(trace.parents[trace.ids.indexOf('project:grandchild')], 'project:child');
   assert.equal(figure.layout.uniformtext.mode, 'hide');
@@ -181,29 +184,35 @@ test('weekly pace renders the percentile band without duplicate markers', () => 
 test('event smoothing orders data by local date, filling missing days with zero', () => {
   const value = model();
   value.plotData.dailyActivity = [day('2020-11-03', 0, {}, { added: 3 }), day('2020-11-01', 0, {}, { added: 1 })];
-  const added = eventsFigure(value, 0, 7, false).data.find((trace) => trace.name === 'Added');
+  const added = eventsFigure(value, 0, 1, false).data.find((trace) => trace.name === 'Added');
   assert.deepEqual(added.x, ['2020-11-01', '2020-11-02', '2020-11-03', '2020-11-04']);
-  assert.deepEqual(added.y, [1, 3 / 7, 57 / 37, 171 / 175]);
+  assert.deepEqual(added.y, [1, 0, 3, 0]);
 });
 
-test('a spike decays beyond the selected span without a sudden cutoff', () => {
-  const raw = { data: [{ customdata: [...Array(60).fill(0), 16, 0, 0, 0, 0] }] };
-  const trace = activityFigure(raw, 3, false).data[0];
-  assert.deepEqual(trace.y.slice(-5), [8, 4, 2, 1, 0.5]);
+test('smoothing keeps a spike centered, fades symmetrically and preserves a flat baseline', () => {
+  const values = Array(41).fill(0);
+  values[20] = 100;
+  const { data } = activityFigure({ data: [{ customdata: values }, { customdata: Array(41).fill(8) }] }, 7, false);
+  const y = data[0].y;
+  assert.equal(y.indexOf(Math.max(...y)), 20);
+  assert.deepEqual(y, [...y].reverse());
+  assert.ok(y[20] > y[21] && y[21] > y[22] && y[22] > 0);
+  assert.ok(Math.abs(y.reduce((a, b) => a + b) - 100) < 1e-8);
+  assert.deepEqual(data[1].y, Array(41).fill(8));
 });
 
 test('activity smoothing uses raw daily values and log mode keeps zeroes and labels in event units', () => {
   const raw = { data: [{ name: 'Added', customdata: [2, 0, 4], y: [99, 99, 99], fill: 'tonexty' }], layout: { yaxis: { title: 'Events' } } };
   const linear = activityFigure(raw, 2, false);
-  assert.deepEqual(linear.data[0].text, ['2', '0.5', '2.92']);
+  assert.deepEqual(linear.data[0].text, ['1.53', '1.18', '3.01']);
   assert.equal(linear.layout.yaxis.type, 'linear');
   const log = activityFigure(raw, 1, true);
   assert.deepEqual(log.data[0].y, [3, 1, 5]);
   assert.deepEqual(log.data[0].text, ['2', '0', '4']);
   assert.deepEqual(log.layout.yaxis.tickvals.map(n => String(n - 1)), log.layout.yaxis.ticktext);
-  assert.equal(log.layout.yaxis.range[0], 0);
+  assert.equal(log.layout.yaxis.autorangeoptions.minallowed, 0);
   assert.equal(log.layout.yaxis.type, 'log');
-  assert.equal(log.data[0].fill, 'tozeroy');
+  assert.equal(log.data[0].fill, 'none');
   assert.deepEqual(raw.data[0].y, [99, 99, 99]);
 });
 
@@ -216,7 +225,7 @@ test('mobile activity smoothing includes days before the selected range', () => 
   ];
   const trace = eventsFigure(value, 2, 2, false).data.find((item) => item.name === 'Added');
   assert.equal(trace.x[0], '2020-10-26');
-  assert.equal(trace.text[0], '3.08');
+  assert.equal(trace.text[0], '2.04');
   const full = eventsFigure(value, 0, 2, false).data.find((item) => item.name === 'Added');
   assert.deepEqual(trace.y, full.y.slice(2));
 });
@@ -244,4 +253,24 @@ test('a large account retains every recorded completion across complete months',
   value.plotData.historyAsOf = '2009-12-31';
   const total = calendarCompletionFigure(value, 0, 'month', false).data.find((trace) => trace.name === 'All projects');
   assert.equal(total.y.reduce((sum, count) => sum + count, 0), value.plotData.dailyActivity.length);
+});
+
+test('heatmap uses the desktop nonzero 95th percentile and reports shares of all events', () => {
+  const value = model();
+  const monday = day('2020-11-02', 0, {});
+  monday.hours[7] = 2;
+  monday.hours[8] = 22;
+  value.plotData.dailyActivity = [monday];
+  const heat = heatmapFigure(value, 12).data[0];
+  assert.equal(heat.zmax, 21);
+  assert.equal(heat.customdata[0][7], 2 / 24);
+  assert.equal(heat.z[0][8], 22);
+});
+
+test('one priority snapshot is visible even before the first history sync', () => {
+  const value = model();
+  value.plotData.taskCounts = [{ date: '2020-11-04', total: 3, p1: 2, p2: 1, p3: 0, p4: 0 }];
+  const { data } = taskCountsFigure(value, 12);
+  assert.deepEqual(data.map(trace => trace.customdata[0]), [3, 2, 1, 0, 0]);
+  assert.ok(data.every(trace => trace.mode === 'markers'));
 });

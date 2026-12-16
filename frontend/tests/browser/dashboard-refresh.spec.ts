@@ -81,7 +81,7 @@ test("dragging across a long activity history redraws only the final selection",
     }
   });
   const activity = card.locator(".js-plotly-plot");
-  await expect.poll(() => activity.evaluate((node) => (node as any).data[0].text.at(-1))).toBe("8.18");
+  await expect.poll(() => activity.evaluate((node) => (node as any).data[0].text.at(-1))).toBe("7.72");
   await expect(activity).toHaveAttribute("data-redraws", "1");
   await expect(charts.last()).toHaveAttribute("data-redraws", "0");
   await expect(activity.locator(".point")).toHaveCount(0);

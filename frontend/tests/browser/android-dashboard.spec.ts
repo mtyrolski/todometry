@@ -869,7 +869,8 @@ test("Android uses desktop Plotly cards and keeps actual/forecast colors togethe
     expect(new Set(group.map((trace) => trace.marker.color)).size).toBe(1);
     expect(group).toHaveLength(3);
   }
-  expect(traces[0].y).toHaveLength(7);
+  await expect(page.getByRole("combobox", { name: "Range", exact: true })).toHaveValue("12");
+  expect(traces[0].y).toEqual([30, 34, 40, 38, 42, 41, 45, 45]);
   expect(traces[1].y[1]).toBe(40);
   expect(traces[2].y[0]).toBe(3);
   await expect(page.getByText(/undone completions this week|SAVED ON THIS DEVICE/)).toHaveCount(0);
@@ -962,6 +963,7 @@ test("all history is selectable without changing the current week", async ({ pag
   await page.evaluate(() => window.dispatchEvent(new Event("test-long-history")));
   const chart = page.locator(".js-plotly-plot").first();
   await expect(chart).toBeVisible({ timeout: 30000 });
+  await page.getByLabel("Range").selectOption("8");
   await expect(page.getByRole("button", { name: "Historic", exact: true })).toHaveCount(0);
   await page.getByLabel("Range").selectOption("0");
   await expect(page.getByRole("button", { name: "Historic", exact: true })).toHaveCount(2);
@@ -987,7 +989,7 @@ test("mobile exposes desktop plots with calendar-accurate totals and respects pa
   await section("Events Over Time").scrollIntoViewIfNeeded();
   const events = section("Events Over Time").locator(".js-plotly-plot");
   await expect(events).toBeVisible({ timeout: 30000 });
-  await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { text: string[] }[] }).data[0].text[0])).toBe("7");
+  await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { text: string[] }[] }).data[0].text[0])).toBe("2.05");
   for (const size of [{ width: 412, height: 915 }, { width: 915, height: 412 }]) {
     await page.setViewportSize(size);
     await section("Events Over Time").scrollIntoViewIfNeeded();
@@ -1020,8 +1022,8 @@ test("mobile exposes desktop plots with calendar-accurate totals and respects pa
   await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { x: string[]; y: number[] }[] }).data[0].x[0])).toBe("2026-10-12");
   await expect.poll(() => events.evaluate((node) => {
     const trace = (node as HTMLElement & { data: { text: string[]; y: number[] }[] }).data[0];
-    return { label: trace.text[0], logCoordinate: trace.y[0] };
-  })).toEqual({ label: "7", logCoordinate: 8 });
+    return { label: trace.text[0], logCoordinate: trace.y[0].toFixed(2) };
+  })).toEqual({ label: "2.05", logCoordinate: "3.05" });
   await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { x: string[] }[] }).data[0].x.at(-1))).toBe("2026-10-20");
   await page.evaluate(() => window.dispatchEvent(new Event("test-history-stale")));
   await page.getByRole("combobox", { name: "Range", exact: true }).selectOption("4");
@@ -1450,4 +1452,41 @@ test("large timeline paginates and shows subtask parents", async ({ page }) => {
   await expect(details.getByRole("list", { name: "Project activity by day" }).locator("li")).toHaveCount(30);
   await details.getByRole("button", { name: "Show more activity" }).click();
   await expect(details.getByRole("list", { name: "Project activity by day" }).locator("li")).toHaveCount(60);
+});
+
+test("the same daily activity produces matching interactive trends on Android and desktop", async ({ page }) => {
+  await page.evaluate(() => window.dispatchEvent(new Event("test-analysis")));
+  const card = page.getByRole("region", { name: "Events Over Time" });
+  const chart = card.locator(".js-plotly-plot");
+  const traces = () => chart.evaluate(node => (node as HTMLElement & {
+    data: { name: string; customdata: number[]; y: number[]; text: string[] }[]
+  }).data.map(({ name, customdata, y, text }) => ({ name, customdata, y, text })));
+  async function compareLines() {
+    await card.scrollIntoViewIfNeeded();
+    await expect(chart).toBeVisible();
+    await expect.poll(async () => (await traces()).map(t => t.name)).toEqual(["Added", "Completion actions"]);
+    await card.getByRole("button", { name: "Updated", exact: true }).click();
+    await expect.poll(async () => (await traces()).length).toBe(3);
+    await card.getByRole("button", { name: "Completion actions", exact: true }).click();
+    await card.getByRole("button", { name: "Updated", exact: true }).click();
+    await expect(card.getByRole("button", { name: "Added", exact: true })).toBeDisabled();
+    await card.getByLabel("Activity smoothing").fill("8");
+    await expect.poll(async () => (await traces())[0].text[0]).toBe("1.82");
+    return traces();
+  }
+  const mobile = await compareLines();
+  const x = Array.from({ length: 34 }, (_, i) => new Date(Date.UTC(2026, 8, 30 + i)).toISOString().slice(0, 10));
+  const series = (name: string, counts: Record<number, number>) => ({
+    name, x, type: "scatter", customdata: x.map((_, i) => counts[i] ?? 0)
+  });
+  await page.route("**/api/**", route => route.fulfill({ json: { configured: true, valid: true, status: "ok", services: [] } }));
+  await page.route("**/api/dashboard/home?**", route => route.fulfill({ json: {
+    sync: { state: "idle" }, range: { weeks: 12, beg: x[0], end: x.at(-1), granularity: "W" },
+    metrics: { items: [] }, badges: {}, figures: { eventsOverTime: { data: [
+      series("Added", { 0: 7, 12: 7 }), series("Completion actions", { 0: 2, 1: 4, 12: 1, 19: 1, 26: 1, 33: 3 }), series("Updated", {})
+    ] } }
+  } }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  expect(await compareLines()).toEqual(mobile);
 });

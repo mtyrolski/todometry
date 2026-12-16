@@ -4,7 +4,6 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { PLOT_HELP } from "../lib/dashboardCopy";
 import type { MobileModel } from "../lib/mobile";
 import { activityFigure, eventsFigure } from "../lib/mobilePlots";
-import { MobilePlotCard } from "./MobilePlotCard";
 import { PlotCard, type PlotlyFigure } from "./PlotCard";
 
 type Props = { scope: string; figure?: PlotlyFigure; model?: never } | {
@@ -52,12 +51,42 @@ export const ActivityPlot = memo(function ActivityPlot(props: Props) {
   const figure = useMemo(() => model
     ? eventsFigure(model, range, days, log)
     : source && activityFigure(source, days, log), [model, range, source, days, log]);
+  const title = "Events Over Time";
+  const saved = props.model ? props.hiddenByTitle : undefined;
+  const [hidden, setHidden] = useState<Set<string> | undefined>(() => saved?.get(title));
+  const traces = (figure?.data ?? []) as { name: string; line?: { color?: string }; customdata?: number[] }[];
+  const lines = traces.filter(trace => Array.isArray(trace.customdata));
+  const selected = lines.filter(trace => hidden ? !hidden.has(trace.name)
+    : trace.name === "Added" || trace.name === "Completion actions");
+  const visible = selected.length && (hidden || selected.some(trace => trace.customdata?.some(Boolean)))
+    ? selected : lines;
+  const legend = lines.length > 1 && (
+    <div className="activityLines" role="group" aria-label="Visible event types">
+      {lines.map(trace => {
+        const active = visible.includes(trace);
+        return <button type="button" key={trace.name} aria-pressed={active}
+          disabled={active && visible.length === 1}
+          onClick={() => {
+            const next = new Set(lines.filter(line => !visible.includes(line)).map(line => line.name));
+            if (active) next.add(trace.name);
+            else next.delete(trace.name);
+            saved?.set(title, next);
+            setHidden(next);
+          }}>
+          <i aria-hidden="true" style={{ backgroundColor: trace.line?.color }} />
+          {trace.name}
+        </button>;
+      })}
+    </div>
+  );
+  const displayed = figure && lines.length
+    ? { ...figure, data: traces.filter(trace => !lines.includes(trace) || visible.includes(trace)) }
+    : figure;
   const common = {
-    title: "Events Over Time",
+    title, legendContent: legend,
     help: PLOT_HELP.eventsOverTime,
     actions: <ActivityControls days={days} log={log} onDays={setDays} onLog={setLog} />
   };
-  return props.model && figure
-    ? <MobilePlotCard {...common} figure={figure} height={310} hiddenByTitle={props.hiddenByTitle} />
-    : <PlotCard key={props.scope} {...common} figure={figure} height={480} interactive persistViewport />;
+  return <PlotCard key={props.scope} {...common} figure={displayed} height={model ? 310 : 410}
+    compact={Boolean(model)} interactive={!model} persistViewport />;
 });

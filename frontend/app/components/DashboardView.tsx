@@ -590,6 +590,7 @@ export function DashboardView({
               className="select"
             >
               <option value={4}>Last 4 weeks</option>
+              <option value={8}>Last 8 weeks</option>
               <option value={12}>Last 12 weeks</option>
               <option value={26}>Last 26 weeks</option>
               <option value={52}>Last 52 weeks</option>

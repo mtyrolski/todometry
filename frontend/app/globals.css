@@ -1472,6 +1472,35 @@ textarea.textInput {
 }
 
 .cardHeader:has(.activityControls) { flex-wrap: wrap; align-items: center; }
+.activityLines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.activityLines button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12px;
+  min-height: 34px;
+  padding: 4px 11px;
+  cursor: pointer;
+}
+.activityLines button[aria-pressed="true"] {
+  background: rgba(255,255,255,.08);
+  border-color: rgba(255,255,255,.28);
+  color: var(--text);
+}
+.activityLines button:disabled { cursor: default; }
+.activityLines i { width: 10px; height: 10px; border-radius: 50%; }
+.activityLines button[aria-pressed="false"] i { opacity: .48; }
+.androidPage .activityLines button { min-height: 44px; }
 .activityControls {
   display: flex;
   flex-wrap: wrap;

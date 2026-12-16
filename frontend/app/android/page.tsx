@@ -44,7 +44,7 @@ const INITIAL_UI = {
   activityQuery: "",
   openProjects: [] as string[],
   priority: 0,
-  range: 8,
+  range: 12,
   week: 7,
   granularity: "week" as "week" | "month" | "quarter",
   paceWindow: 3,
@@ -114,7 +114,7 @@ function restoredUi(value: unknown): { ui: typeof INITIAL_UI; valid: boolean } {
     else valid = false;
   }
   if ("range" in saved) {
-    if (typeof saved.range === "number" && [0, 4, 8, 26, 52].includes(saved.range)) ui.range = saved.range;
+    if (typeof saved.range === "number" && [0, 4, 8, 12, 26, 52].includes(saved.range)) ui.range = saved.range;
     else valid = false;
   }
   if ("week" in saved) {
@@ -774,6 +774,7 @@ export default function AndroidDashboard() {
                   >
                     <option value={4}>Last 4 weeks</option>
                     <option value={8}>Last 8 weeks</option>
+                    <option value={12}>Last 12 weeks</option>
                     <option value={26}>Last 26 weeks</option>
                     <option value={52}>Last 52 weeks</option>
                     <option value={0}>All available history</option>
