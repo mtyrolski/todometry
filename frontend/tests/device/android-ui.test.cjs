@@ -98,15 +98,15 @@ test("navigation and timeline survive rotation and process recreation", async ()
   await page.waitForFunction(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]'));
   await page.evaluate(() => {
     const input = document.querySelector('input[aria-label="Search tasks, projects or activity"]');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "release");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "gear");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await page.waitForFunction(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value === "release");
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value === "gear");
   await clickTab("Projects");
-  assert.equal(await page.evaluate(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value), "release");
+  assert.equal(await page.evaluate(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value), "gear");
   await clickTab("Activity");
   await clickTab("Projects");
-  assert.equal(await page.evaluate(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value), "release");
+  assert.equal(await page.evaluate(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value), "gear");
   await clickTab("Overview");
   await page.evaluate(() => document.querySelector('[aria-label="Project Timeline"] button').click());
   await page.waitForFunction(() => document.querySelector('[data-project-id="product"]'));
@@ -316,9 +316,9 @@ test("search results remain usable with the keyboard and survive rotation", asyn
   const search = page.getByRole("searchbox");
   const height = await page.evaluate(() => visualViewport.height);
   await search.click();
-  await search.fill("release");
+  await search.fill("gear");
   await expect(
-    page.getByText("Review the release checklist · 4", { exact: true }),
+    page.getByText("Pack the climbing gear · 1", { exact: true }),
   ).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => visualViewport.height))
@@ -354,7 +354,7 @@ test("search results remain usable with the keyboard and survive rotation", asyn
         if (candidate.isClosed() || /Execution context was destroyed|navigation/i.test(String(error))) return null;
         throw error;
       }
-    }, { timeout: 120000 }).toEqual({ search: "release", priority: "4", empty: true });
+    }, { timeout: 120000 }).toEqual({ search: "gear", priority: "4", empty: true });
   } catch (error) {
     const [rotation, window, keyboard] = await Promise.all([
       device.shell("settings get system user_rotation"),

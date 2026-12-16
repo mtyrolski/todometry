@@ -100,9 +100,9 @@ test("optimized release works offline with search, keyboard, rotation and produc
   // viewport. Type into the focused field instead of resolving it a second time.
   // Playwright's Android input.type dispatches key presses concurrently;
   // send them in order so the search query cannot be scrambled.
-  for (const key of "release") await device.input.press(key.toUpperCase());
+  for (const key of "gear") await device.input.press(key.toUpperCase());
   await device.input.press("Back");
-  await wait(text("10 of 40 active tasks"));
+  await wait(text("3 of 40 active tasks"));
   await device.shell("settings put system user_rotation 1");
   await expect
     .poll(async () => {
@@ -121,11 +121,11 @@ test("optimized release works offline with search, keyboard, rotation and produc
   }
   // The resized viewport may hide the result below the search controls. Return
   // to navigation and scroll down only when the exact result isn't accessible.
-  if (!(await info(text("10 of 40 active tasks")))?.enabled) {
+  if (!(await info(text("3 of 40 active tasks")))?.enabled) {
     await scrollTo("Projects", "up");
-    await scrollTo("10 of 40 active tasks");
+    await scrollTo("3 of 40 active tasks");
   }
-  await wait(text("10 of 40 active tasks"));
+  await wait(text("3 of 40 active tasks"));
   await device.shell("settings put system user_rotation 0");
   await expect
     .poll(async () => {

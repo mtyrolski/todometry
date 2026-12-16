@@ -247,7 +247,8 @@ final class ProjectAdjustments {
       String id = project.optString("id");
       List<String> matches = idsByName.getOrDefault(name, Collections.emptyList());
       if (matches.size() == 2 && promoted.contains(name) && name.equals(mappings.optString(name))) {
-        JSONObject other = projects.get(matches.get(0).equals(id) ? matches.get(1) : matches.get(0));
+        JSONObject other =
+            projects.get(matches.get(0).equals(id) ? matches.get(1) : matches.get(0));
         JSONObject active = isPromoted(project) ? other : project;
         if (isPromoted(project) != isPromoted(other)
             && TodoistClient.parentId(active).isEmpty()

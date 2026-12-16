@@ -61,12 +61,14 @@ public class DashboardModelTest {
 
   @Test
   public void promotedArchiveSharesAnExplicitReportWithItsCurrentRoot() throws Exception {
-    JSONObject old = new JSONObject().put("id", "old").put("name", "Health").put("is_archived", true);
+    JSONObject old =
+        new JSONObject().put("id", "old").put("name", "Health").put("is_archived", true);
     JSONObject live = new JSONObject().put("id", "live").put("name", "Health");
     Map<String, JSONObject> projects = Map.of("old", old, "live", live);
     JSONObject names = new JSONObject().put("Health", "Health");
     for (String id : projects.keySet()) {
-      assertEquals("Health", adjustedRootName(id, projects, names, new JSONObject(), Set.of("Health")));
+      assertEquals(
+          "Health", adjustedRootName(id, projects, names, new JSONObject(), Set.of("Health")));
     }
   }
 
@@ -522,6 +524,32 @@ public class DashboardModelTest {
     AlertRules loaded = AlertRules.read(rules.json());
     assertTrue(loaded.priorities.isEmpty());
     assertEquals("", loaded.fireLabels);
+  }
+
+  @Test
+  public void demoCompletionsHaveRealDurationsAndStayInsideHistory() throws Exception {
+    JSONObject demo = DemoData.create(CLOCK);
+    JSONArray events = demo.getJSONArray("activities");
+    Instant start = Instant.parse(demo.getString("historyStart"));
+    Map<String, Instant> added = new HashMap<>();
+    Set<String> ids = new java.util.HashSet<>();
+    for (int i = 0; i < events.length(); i++) {
+      JSONObject event = events.getJSONObject(i);
+      assertTrue(ids.add(event.getString("id")));
+      Instant time = Instant.parse(event.getString("event_date"));
+      assertFalse(time.isBefore(start) || time.isAfter(CLOCK.instant()));
+      if (event.getString("event_type").equals("added"))
+        added.put(event.getString("object_id"), time);
+    }
+    for (int i = 0; i < events.length(); i++) {
+      JSONObject event = events.getJSONObject(i);
+      if (event.getString("event_type").equals("completed")) {
+        Instant created = added.remove(event.getString("object_id"));
+        assertNotNull(created);
+        assertTrue(created.isBefore(Instant.parse(event.getString("event_date"))));
+      }
+    }
+    assertTrue(added.isEmpty());
   }
 
   @Test
