@@ -304,7 +304,9 @@ test("every overview chart renders demo data in the offline Android WebView", as
     await expect.poll(() => chart.evaluate((node) => {
       const traces = node.data || [];
       return traces.some((trace) => {
-        return [trace.y, trace.z, trace.values].filter(Array.isArray).flat(Infinity)
+        // Horizontal bars put their numeric values on x; y contains labels.
+        const values = trace.orientation === "h" ? trace.x : trace.y;
+        return [values, trace.z, trace.values].filter(Array.isArray).flat(Infinity)
           .some((value) => typeof value === "number" && Number.isFinite(value) && value > 0);
       }) && Boolean(node.querySelector("svg"));
     }), { message: `${title} should render positive demo values` }).toBe(true);
