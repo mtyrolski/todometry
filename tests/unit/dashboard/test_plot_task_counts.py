@@ -196,3 +196,13 @@ def test_task_count_history_matches_android_shared_lifecycle_cases() -> None:
         for day, expected in scenario["expected"].items():
             assert rows[day]["total"] == expected, (scenario["name"], day)
             assert rows[day]["p1"] == expected, (scenario["name"], day)
+
+
+def test_single_priority_snapshot_has_visible_points_without_history() -> None:
+    figure = plot_task_count_trend(
+        [make_project(tasks=[make_task("active", priority=4)])],
+        [],
+        today=date(2026, 10, 2),
+    )
+    assert all(trace.mode == "markers" for trace in figure.data)
+    assert [trace.customdata[0] for trace in figure.data] == [1, 1, 0, 0, 0]

@@ -9,7 +9,11 @@ declare module "react-plotly.js" {
     useResizeHandler?: boolean;
     style?: React.CSSProperties;
     className?: string;
-    onRelayout?: (changes: Record<string, unknown>) => void;
+    onInitialized?: (figure: unknown, element: {
+      on(event: "plotly_relayout", callback: (changes: Record<string, unknown>) => void): void;
+      removeListener(event: "plotly_relayout", callback: (changes: Record<string, unknown>) => void): void;
+      layout: Record<string, { type?: string }>;
+    }) => void;
   };
 
   const Plot: React.ComponentType<PlotParams>;

@@ -1,11 +1,10 @@
 # Building & CI
 
-This doc captures the current build structure and the GitHub Actions workflows.
+For installation, see the [Windows guide](windows_installer.md) or [Android guide](ANDROID.md).
 
-**Release blocked:** web namespace injection and the remaining product and
-native upgrade validation are not complete. Publishing jobs require an explicit
-`publish` input on a tag and check identity and known web debt. See the
-[draft release notes](releases/v0.4.1.md).
+Publication still requires product and native upgrade validation. Windows and macOS publishing
+jobs require an explicit `publish` input on a tag and check identity and web
+architecture. See the [draft release notes](releases/v0.4.1.md).
 
 The Homebrew formula's source archive checksum must be verified and updated
 against the final release tag before distribution. CI uses a locally generated
@@ -16,7 +15,7 @@ identifier. A manually installed `TodoistAssistant.app` may remain alongside
 it; verify the new app and retained data before removing the old bundle.
 
 ## Build outputs
-- Android: `dist/android/todometry-debug.apk`, built with `make build_android`; see [Android instructions](ANDROID.md).
+- Android builds under `dist/android/` include a debug APK, Preview APK and release AAB. See [Android signing and distribution](ANDROID.md).
 - Windows: `dist/windows/`
   - `TodometrySetup.exe` (Burn bootstrapper used by end users)
   - `todometry-<version>.msi` (raw MSI for deployment and automation)
@@ -25,7 +24,7 @@ it; verify the new app and retained data before removing the old bundle.
   - `todometry-<version>.pkg` and `todometry-<version>.dmg` from local scripts
   - `todometry-<version>-macos-<arch>.pkg` and `todometry-<version>-macos-<arch>.dmg` from CI/release runs that pass `--output-suffix macos-<arch>`
 
-## Windows build (MSI + bootstrapper)
+## Windows build
 
 ### Structure
 - `scripts/build_windows.py` orchestrates the full Windows build.
@@ -36,10 +35,8 @@ it; verify the new app and retained data before removing the old bundle.
 
 ### Commands
 ```powershell
-# From a Windows shell
-make build_windows_installer
-# or
-uv run python3 -m scripts.build_windows
+uv sync --locked --group build
+uv run python -m scripts.build_windows
 ```
 
 Optional flags:
@@ -49,17 +46,17 @@ Optional flags:
 ### Requirements
 - Windows 10/11 or Windows Server runner
 - WiX Toolset v3.14 (candle/light)
-- Node 20+ (if including dashboard)
+- Node.js 20.9+ (if including dashboard)
 - Python 3.11 + uv
 
-### Code signing (optional)
-Set these before running the build:
-- `WINDOWS_SIGNING_CERTIFICATE` (base64-encoded PFX)
-- `WINDOWS_SIGNING_CERTIFICATE_PASSWORD`
-- Optional: `WINDOWS_SIGNING_TIMESTAMP_URL`
+### Signing Windows builds
 
-Manual signing:
-- `scripts/windows/sign_windows_artifacts.ps1`
+For local signing, set `WINDOWS_SIGNING_CERTIFICATE` to a **PFX file path**
+and supply `WINDOWS_SIGNING_CERTIFICATE_PASSWORD` through the environment.
+For GitHub Actions, the certificate secret holds the **base64-encoded PFX**.
+The workflow decodes it and passes the temporary path to the build script.
+Optional overrides are `WINDOWS_SIGNING_TIMESTAMP_URL` and `WINDOWS_SIGNTOOL_PATH`.
+The script signs the application executable, MSI and setup bootstrapper.
 
 ## macOS build (pkg + app + dmg)
 
@@ -81,7 +78,7 @@ The pkg and dmg scripts write versioned artifacts into `dist/macos/`; the releas
 ### Requirements
 - macOS runner
 - Xcode command line tools (for `pkgbuild`, `productbuild`, `hdiutil`)
-- Node 20+ (for the app dashboard)
+- Node.js 20.9+ (for the app dashboard)
 - Python 3.11 + uv
 
 ### Code signing (optional)
@@ -89,6 +86,10 @@ The pkg and dmg scripts write versioned artifacts into `dist/macos/`; the releas
 - Installer signing: `MACOS_INSTALLER_SIGN_IDENTITY`
 
 ## CI workflows
+
+- [Android](../.github/workflows/android.yml) tests the app on emulators,
+  builds Preview APKs on configured branch pushes and attaches the signed Play
+  bundle and mapping file to stable releases.
 
 - `/.github/workflows/windows-installer.yml`
   - Builds MSI + `TodometrySetup.exe`
@@ -104,7 +105,7 @@ The pkg and dmg scripts write versioned artifacts into `dist/macos/`; the releas
 - `/.github/workflows/ci.yml`
   - Runs `make ci-python` and `make ci-frontend`, including the wheel smoke test
 
-The installer workflows also run for relevant pull requests. Publication requires
+The installer workflows also run for relevant pull requests. Desktop publication requires
 an explicit manual dispatch on a tag with `publish` enabled. Native installer
 smoke tests install and uninstall system packages, so run them only on a disposable
 runner. The frozen-app smoke uses synthetic legacy data in a temporary directory.

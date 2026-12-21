@@ -1,23 +1,25 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState, type ReactNode } from "react";
 import { normalizeSearch } from "../lib/mobile";
 import { PlotCard, type PlotlyFigure } from "./PlotCard";
 
 type Trace = { name: string; legendgroup: string; showlegend?: boolean; marker: { color: string }; mode?: string; x?: unknown[] };
 
-export function MobilePlotCard({
+export const MobilePlotCard = memo(function MobilePlotCard({
   title,
   figure,
   help,
   height,
   hiddenByTitle,
+  actions,
 }: {
   title: string;
   figure: PlotlyFigure;
   help?: string;
   height: number;
   hiddenByTitle: Map<string, Set<string>>;
+  actions?: ReactNode;
 }) {
   const traces = figure.data as Trace[];
   const entries = useMemo(() => traces.filter((trace) => trace.showlegend !== false), [traces]);
@@ -84,6 +86,6 @@ export function MobilePlotCard({
     </details>
   ) : legendItems;
   return (
-    <PlotCard title={title} figure={displayed} help={help} height={height} compact legendContent={legend} />
+    <PlotCard title={title} figure={displayed} help={help} height={height} compact legendContent={legend} actions={actions} />
   );
-}
+});

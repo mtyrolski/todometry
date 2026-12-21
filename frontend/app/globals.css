@@ -219,6 +219,61 @@ a {
   }
 }
 
+.topbar + .syncProgress { margin-top: 20px; }
+
+.syncProgress {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  background: linear-gradient(110deg, rgba(106, 227, 255, .075), rgba(255, 255, 255, .025));
+  border: 1px solid rgba(106, 227, 255, .18);
+  border-radius: 14px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.syncProgressRow, .syncProgressTask, .syncProgressMeta {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.syncProgressRow { flex-wrap: wrap; justify-content: space-between; gap: 10px 18px; }
+.syncProgressTask { flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.syncProgressTask strong { font-size: 14px; }
+.syncProgressTask span { color: #a4e8f4; }
+.syncProgressMeta { color: #b4c5d4; font-size: 12px; }
+.syncProgressMeta svg { margin: 0 5px 0 16px; }
+
+.syncProgressTrack {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, .1);
+}
+
+.syncProgressTrack span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #55bfff, var(--accent), #65ebc2);
+}
+
+.syncProgressTrack:not([aria-valuenow]) span {
+  background: repeating-linear-gradient(120deg, #6ae3ff80 0 6px, transparent 6px 12px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .syncProgressTrack span { transition: width .3s ease; }
+  .syncProgressTrack:not([aria-valuenow]) span {
+    width: 40%;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: loadingSlide 1.8s linear infinite;
+  }
+}
+
+.mobileSync progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .progressCard {
   margin: 14px 0 24px;
   padding: 16px 18px;
@@ -761,27 +816,6 @@ textarea.textInput {
   min-height: 0;
 }
 
-.timelinePreview {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 118px;
-  padding: 20px 22px;
-}
-
-.timelinePreview h2,
-.timelinePreview p {
-  margin: 0;
-}
-
-.timelinePreview h2 {
-  margin-top: 4px;
-}
-
-.timelinePreview .muted {
-  margin-top: 6px;
-}
-
 .page:has(.projectTimelinePage) {
   max-width: 1560px;
 }
@@ -1209,7 +1243,6 @@ textarea.textInput {
 @media (max-width: 720px) {
   .timelineCard { --hierarchy-width: 230px; }
   .timelineTitleRow { flex-direction: column; }
-  .timelinePreview { align-items: flex-start; flex-direction: column; }
   .timelineHistoryPanel { grid-template-columns: 1fr; }
 }
 
@@ -1437,6 +1470,54 @@ textarea.textInput {
   flex-wrap: wrap;
   align-items: center;
 }
+
+.cardHeader:has(.activityControls) { flex-wrap: wrap; align-items: center; }
+.activityLines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.activityLines button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12px;
+  min-height: 34px;
+  padding: 4px 11px;
+  cursor: pointer;
+}
+.activityLines button[aria-pressed="true"] {
+  background: rgba(255,255,255,.08);
+  border-color: rgba(255,255,255,.28);
+  color: var(--text);
+}
+.activityLines button:disabled { cursor: default; }
+.activityLines i { width: 10px; height: 10px; border-radius: 50%; }
+.activityLines button[aria-pressed="false"] i { opacity: .48; }
+.androidPage .activityLines button { min-height: 44px; }
+.activityControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 13px;
+}
+.activityControls label { display: flex; align-items: center; gap: 8px; min-height: 36px; min-width: 0; cursor: pointer; }
+.activityControls input { accent-color: var(--accent); margin: 0; cursor: pointer; }
+.activityControls input[type="range"] { width: 136px; min-width: 48px; height: 36px; }
+.activityControls span { min-width: 3ch; color: var(--text); font-variant-numeric: tabular-nums; }
+.androidPage .activityControls label, .androidPage .activityControls input[type="range"] { min-height: 48px; }
+.androidPage .activityControls { width: 100%; gap: 0 12px; font-size: 12px; }
+.androidPage .activityControls label:first-child { flex: 1 1 156px; gap: 6px; }
+.androidPage .activityControls input[type="range"] { flex: 1; width: 0; }
 
 .plotRangeActions {
   margin-left: auto;
@@ -2404,6 +2485,16 @@ textarea.textInput {
 .settingsFields:disabled { opacity: .65; }
 .settingsToggle { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
 .settingsToggle input { accent-color: var(--accent); width: 19px; height: 19px; flex-shrink: 0; }
+.mappingSetup h2, .mappingSetup h3, .mappingSetup p { margin: 0; }
+.mappingChoices {
+  display: grid;
+  gap: 4px;
+  max-height: 16rem;
+  overflow: auto;
+  padding-inline: 4px;
+}
+.mappingActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mappingActions .button { width: auto; min-height: 40px; }
 .settingsChoices { display: flex; flex-wrap: wrap; gap: 8px; }
 .settingsChoice { border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--muted); min-height: 44px; padding: 8px 14px; cursor: pointer; font: inherit; overflow-wrap: anywhere; }
 .settingsChoiceSelected { color: var(--text); border-color: var(--accent); background: rgba(118,232,181,.09); }

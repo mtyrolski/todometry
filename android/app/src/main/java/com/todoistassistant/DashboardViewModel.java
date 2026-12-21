@@ -8,11 +8,16 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import java.time.Clock;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import org.json.JSONObject;
 
 /** Owns IO and survives Activity recreation. No Activity or View is retained. */
@@ -21,6 +26,7 @@ public final class DashboardViewModel extends AndroidViewModel {
     final DashboardModel model;
     final boolean loading, syncing, demo, connected;
     final String message;
+    final double historyFraction;
 
     State(
         DashboardModel model,
@@ -29,6 +35,18 @@ public final class DashboardViewModel extends AndroidViewModel {
         boolean demo,
         boolean connected,
         String message) {
+      this(model, loading, syncing, demo, connected, message, -1);
+    }
+
+    State(
+        DashboardModel model,
+        boolean loading,
+        boolean syncing,
+        boolean demo,
+        boolean connected,
+        String message,
+        double historyFraction) {
+      this.historyFraction = historyFraction;
       this.model = model;
       this.loading = loading;
       this.syncing = syncing;
@@ -240,20 +258,35 @@ public final class DashboardViewModel extends AndroidViewModel {
                     }
                   }
                   JSONObject previousSnapshot = previous;
+                  // Show the first usable checkpoint, then keep the WebView stable.
+                  // Cancellation and errors always return the newest durable model.
+                  TodoistClient.Progress progress =
+                      new TodoistClient.Progress() {
+                        private DashboardModel displayed = visible;
+                        private double historyFraction = -1;
+
+                        @Override
+                        public void historyWindows(int completed, long total) {
+                          historyFraction = total > 0 ? (double) completed / total : -1;
+                        }
+
+                        @Override
+                        public void update(String message) {
+                          if (displayed == null) displayed = savedModel;
+                          post(
+                              request,
+                              new State(
+                                  displayed,
+                                  false,
+                                  true,
+                                  false,
+                                  !token.isEmpty(),
+                                  message,
+                                  historyFraction));
+                        }
+                      };
                   TodoistClient client =
-                      new TodoistClient(
-                          active,
-                          Clock.systemDefaultZone(),
-                          message ->
-                              post(
-                                  request,
-                                  new State(
-                                      savedModel == null ? visible : savedModel,
-                                      false,
-                                      true,
-                                      false,
-                                      !token.isEmpty(),
-                                      message)));
+                      new TodoistClient(active, Clock.systemDefaultZone(), progress);
                   JSONObject next =
                       client.snapshot(
                           previousSnapshot,
@@ -263,23 +296,13 @@ public final class DashboardViewModel extends AndroidViewModel {
                             if (previousSnapshot.has("syncedAt")
                                 && !(owner.equals(partial.optString("userId"))
                                     || (owner.isEmpty() && trustLegacy))) return;
+                            progress.update("Saving history on this device…");
                             commitSnapshot(
-                                new JSONObject(partial.toString()), requestedToken, request);
+                                new JSONObject(partial.toString()), requestedToken, request, null);
                           });
-                  post(
-                      request,
-                      new State(
-                          visible,
-                          false,
-                          true,
-                          false,
-                          !token.isEmpty(),
-                          "Preparing your dashboard…"));
-                  post(
-                      request,
-                      new State(
-                          visible, false, true, false, !token.isEmpty(), "Saving on this device…"));
-                  DashboardModel model = commitSnapshot(next, requestedToken, request);
+                  progress.historyWindows(0, 0);
+                  progress.update("Preparing your dashboard…");
+                  DashboardModel model = commitSnapshot(next, requestedToken, request, progress);
                   post(
                       request,
                       new State(
@@ -354,7 +377,8 @@ public final class DashboardViewModel extends AndroidViewModel {
     }
   }
 
-  private DashboardModel commitSnapshot(JSONObject next, String requestedToken, int request)
+  private DashboardModel commitSnapshot(
+      JSONObject next, String requestedToken, int request, TodoistClient.Progress progress)
       throws Exception {
     try {
       return worker
@@ -367,6 +391,7 @@ public final class DashboardViewModel extends AndroidViewModel {
                 }
                 try {
                   DashboardModel model = new DashboardModel(next, Clock.systemDefaultZone());
+                  if (progress != null) progress.update("Saving on this device…");
                   store.save(
                       next,
                       requestedToken,
@@ -525,13 +550,18 @@ public final class DashboardViewModel extends AndroidViewModel {
                     throw new java.io.IOException("File too large");
                   output.write(buffer, 0, count);
                 }
-                applyAdjustments(
-                    ProjectAdjustments.merge(
-                        snapshot.optJSONObject("adjustments"),
-                        ProjectAdjustments.parse(
-                            output.toString(java.nio.charset.StandardCharsets.UTF_8.name()))),
-                    request,
-                    "Project adjustments imported.");
+                DashboardModel updated =
+                    applyAdjustments(
+                        ProjectAdjustments.merge(
+                            snapshot.optJSONObject("adjustments"),
+                            ProjectAdjustments.parse(
+                                output.toString(java.nio.charset.StandardCharsets.UTF_8.name()))),
+                        request);
+                if (updated != null)
+                  post(
+                      request,
+                      new State(
+                          updated, false, false, false, true, "Project adjustments imported."));
               } catch (Exception exception) {
                 post(
                     request,
@@ -547,34 +577,65 @@ public final class DashboardViewModel extends AndroidViewModel {
             });
   }
 
-  void saveAdjustments(String text) {
+  void saveAdjustments(String text, Consumer<String> onComplete) {
     State current = state.getValue();
-    if (!canEditAdjustments(current)) return;
+    if (!canEditAdjustments(current)) {
+      onComplete.accept(
+          "Project adjustments are unavailable right now. Try again when the account is ready.");
+      return;
+    }
     int request = generation.incrementAndGet();
     state.setValue(
         new State(current.model, true, false, false, true, "Saving project adjustments…"));
-    task =
-        worker.submit(
+    String cancelled = "Could not save project adjustments. Try again.";
+    var save =
+        new FutureTask<DashboardModel>(
             () -> {
-              try {
-                if (text == null
-                    || text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 256 * 1024)
-                  throw new IllegalArgumentException("Invalid adjustments");
-                applyAdjustments(
-                    ProjectAdjustments.parse(text), request, "Project adjustments saved.");
-              } catch (Exception exception) {
-                post(
-                    request,
-                    new State(
-                        current.model,
-                        false,
-                        false,
-                        false,
-                        true,
+              if (text == null
+                  || text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 256 * 1024)
+                throw new IllegalArgumentException("Invalid adjustments");
+              return applyAdjustments(ProjectAdjustments.parse(text), request);
+            }) {
+          @Override
+          protected void done() {
+            main.post(
+                () -> {
+                  if (generation.get() != request) {
+                    onComplete.accept(cancelled);
+                    return;
+                  }
+                  DashboardModel updated = null;
+                  String error = cancelled;
+                  try {
+                    updated = get();
+                    if (updated != null) error = null;
+                  } catch (ExecutionException failure) {
+                    error =
                         "Could not save project adjustments. Check the project names and try"
-                            + " again."));
-              }
-            });
+                            + " again.";
+                  } catch (CancellationException ignored) {
+                    // A cancelled task can finish before its worker starts.
+                  } catch (InterruptedException interruption) {
+                    Thread.currentThread().interrupt();
+                  }
+                  state.setValue(
+                      new DashboardViewModel.State(
+                          updated == null ? current.model : updated,
+                          false,
+                          false,
+                          false,
+                          true,
+                          error == null ? "Project adjustments saved." : error));
+                  onComplete.accept(error);
+                });
+          }
+        };
+    task = save;
+    try {
+      worker.execute(save);
+    } catch (RejectedExecutionException unavailable) {
+      save.cancel(false);
+    }
   }
 
   private boolean canEditAdjustments(State current) {
@@ -587,18 +648,17 @@ public final class DashboardViewModel extends AndroidViewModel {
         && savedModel != null;
   }
 
-  private void applyAdjustments(JSONObject adjustments, int request, String message)
-      throws Exception {
+  private DashboardModel applyAdjustments(JSONObject adjustments, int request) throws Exception {
     JSONObject next = new JSONObject(snapshot.toString()).put("adjustments", adjustments);
     DashboardModel model = new DashboardModel(next, Clock.systemDefaultZone());
-    if (generation.get() != request || Thread.currentThread().isInterrupted()) return;
+    if (generation.get() != request || Thread.currentThread().isInterrupted()) return null;
     committing.set(true);
     try {
-      if (generation.get() != request) return;
+      if (generation.get() != request) return null;
       store.save(next, token);
       snapshot = next;
       savedModel = model;
-      post(request, new State(model, false, false, false, true, message));
+      return model;
     } finally {
       committing.set(false);
     }

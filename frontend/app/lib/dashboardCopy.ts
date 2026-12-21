@@ -70,9 +70,9 @@ Sunburst view of the busiest active and archived projects and their subprojects.
 - Todoist parent links are applied automatically; saved adjustments take priority.
 - Smaller long-tail projects are folded into Other only when they stay smaller than the smallest visible sibling.`,
   heatmapEventsByDayHour: `Event Heatmap
-Activity intensity by day of week and hour. Darker means more events.`,
+Activity intensity by day of week and hour. Warmer colors mark busier hours. Hover or tap for the count and share of events.`,
   eventsOverTime: `Events Over Time
-Timeline of raw activity actions across the selected range. Completion actions remain visible even if later undone; effective completed-task charts remove ordinary undone completions.`,
+Choose event types to compare. Set 1d for daily counts. Longer spans use nearby days on both sides, so the latest trend can change as new data arrives. Hover or tap for the actual count. Log scale uses log(1 + events) to include days with zero activity. Labels show actual averages. Completion actions remain visible even if later undone; effective completed-task charts remove ordinary undone completions.`,
 };
 
 export const BADGES_HELP = `Priority badges

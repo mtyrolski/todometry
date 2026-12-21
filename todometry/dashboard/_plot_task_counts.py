@@ -210,7 +210,7 @@ def plot_task_count_trend(
                 y=[_soft_scale(value) for value in counts],
                 customdata=counts,
                 name=label,
-                mode="lines",
+                mode="markers" if len(dates) == 1 else "lines",
                 line={
                     "color": color,
                     "width": 2.5,

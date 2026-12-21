@@ -18,4 +18,5 @@ def test_daily_activity_excludes_events_outside_selected_day():
     completed = next(trace for trace in plot.data if trace.name == "Completion actions")
     assert list(completed.x) == [datetime(2025, 1, 15)]
     assert list(completed.y) == [2]
+    assert list(completed.customdata) == [2]
     assert completed.mode == "lines+markers"

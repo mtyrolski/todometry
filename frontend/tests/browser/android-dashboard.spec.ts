@@ -165,9 +165,9 @@ test.beforeEach(async ({ page }) => {
         dailyActivity: [makeDay("2026-09-30", 2, 7), makeDay("2026-10-01", 4, 0), makeDay("2026-10-12", 1, 7), makeDay("2026-10-19", 1, 0), makeDay("2026-10-26", 1, 0), makeDay("2026-11-02", 3, 0)],
         lifespans: [{ completedAt: "2026-10-01", seconds: 60 }, { completedAt: "2026-10-02", seconds: 86400 }],
         hierarchy: [
-          { id: "work", name: "Work", parentId: "", rootName: "Work", color: "blue", archived: false, createdAt: "2026-09-01", lastEventAt: "2026-11-02", archivedAt: "", openTasks: 1, dailyCompletions: [{date: "2026-10-01", count: 4}, {date: "2026-11-02", count: 3}], dailyEvents: [{date: "2026-10-01", count: 4}, {date: "2026-10-02", count: 1}, {date: "2026-11-02", count: 3}], weeklyCounts: { 7: 10, 8: 3 } },
-          { id: "old", name: "Reopened", parentId: "work", rootName: "Work", color: "blue", archived: false, createdAt: "2026-09-01", lastEventAt: "2026-10-01", archivedAt: "2025-01-01", weeklyCounts: { 7: 1 } },
-          { id: "old-two", name: "Reopened", parentId: "work", rootName: "Work", color: "blue", archived: false, createdAt: "2026-09-02", lastEventAt: "2026-10-01", archivedAt: "", weeklyCounts: { 7: 1 } },
+          { id: "work", name: "Work", parentId: "", rootName: "Work", archived: false, createdAt: "2026-09-01", archivedAt: "", dailyCompletions: [{date: "2026-10-01", count: 4}, {date: "2026-11-02", count: 3}], dailyEvents: [{date: "2026-10-01", count: 4}, {date: "2026-10-02", count: 1}, {date: "2026-11-02", count: 3}], weeklyCounts: { 7: 10, 8: 3 } },
+          { id: "old", name: "Reopened", parentId: "work", rootName: "Work", archived: false, createdAt: "2026-09-01", archivedAt: "2025-01-01", weeklyCounts: { 7: 1 } },
+          { id: "old-two", name: "Reopened", parentId: "work", rootName: "Work", archived: false, createdAt: "2026-09-02", archivedAt: "", weeklyCounts: { 7: 1 } },
         ],
         taskCounts: [{ date: "2026-11-01", total: 2, p1: 1, p2: 1, p3: 0, p4: 0 }, { date: "2026-11-02", total: 3, p1: 2, p2: 1, p3: 0, p4: 0 }],
       };
@@ -180,8 +180,8 @@ test.beforeEach(async ({ page }) => {
       const work = data.hierarchy[0];
       work.dailyEvents = Array.from({ length: 90 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10), count: 1 }));
       work.dailyCompletions = work.dailyEvents;
-      for (let i = 0; i < 25; i++) data.hierarchy.push({ id: `p${i}`, name: `Project ${i}`, rootName: `Project ${i}`, parentId: "", archived: i === 0, createdAt: "2026-01-01", lastEventAt: "", archivedAt: "", dailyEvents: [], dailyCompletions: [], weeklyCounts: {} });
-      data.hierarchy.push({ id: "unknown", name: "Unknown project", rootName: "Unknown project", parentId: "", archived: false, metadataKnown: false, createdAt: "", lastEventAt: "", archivedAt: "", dailyEvents: [], dailyCompletions: [], weeklyCounts: {} });
+      for (let i = 0; i < 25; i++) data.hierarchy.push({ id: `p${i}`, name: `Project ${i}`, rootName: `Project ${i}`, parentId: "", archived: i === 0, createdAt: "2026-01-01", archivedAt: "", dailyEvents: [], dailyCompletions: [], weeklyCounts: {} });
+      data.hierarchy.push({ id: "unknown", name: "Unknown project", rootName: "Unknown project", parentId: "", archived: false, metadataKnown: false, createdAt: "", archivedAt: "", dailyEvents: [], dailyCompletions: [], weeklyCounts: {} });
       model.tasks.push({ id: "child", parentId: "a", projectId: "work", project: "Work", content: "A subtask", priority: 1, due: "", deadline: "", labels: [] } as typeof model.tasks[number]);
       send();
     });
@@ -251,8 +251,8 @@ test.beforeEach(async ({ page }) => {
     window.addEventListener("test-grouping-account", () => {
       window.dispatchEvent(new Event("test-analysis"));
       const data = (model as typeof model & { plotData: { hierarchy: Record<string, unknown>[] }; adjustments: unknown });
-      for (const id of ["one", "two"]) data.plotData.hierarchy.push({ id, name: "Old", rootName: "Work", parentId: "", archived: true, createdAt: "2026-09-01", lastEventAt: "2026-10-01", archivedAt: "2026-10-01", weeklyCounts: {} });
-      data.plotData.hierarchy.push({ id: "life", name: "Personal", rootName: "Personal", parentId: "", archived: false, createdAt: "2026-09-01", lastEventAt: "2026-10-01", archivedAt: "", weeklyCounts: {} });
+      for (const id of ["one", "two"]) data.plotData.hierarchy.push({ id, name: "Old", rootName: "Work", parentId: "", archived: true, createdAt: "2026-09-01", archivedAt: "2026-10-01", weeklyCounts: {} });
+      data.plotData.hierarchy.push({ id: "life", name: "Personal", rootName: "Personal", parentId: "", archived: false, createdAt: "2026-09-01", archivedAt: "", weeklyCounts: {} });
       data.adjustments = { mappings: { Old: "Work", Missing: "Gone", Conflict: "Other" }, archivedParents: ["Legacy", "Conflict"] };
       state.demo = false;
       state.connected = true;
@@ -291,6 +291,7 @@ test.beforeEach(async ({ page }) => {
     window.Todoist = {
       ready: send,
       command: (name: string, argument: string) => {
+        let acknowledgement: string | undefined;
         if (name === "close") sessionStorage.setItem("test-close", "yes");
         if (name === "demo") {
           state.demo = true;
@@ -303,13 +304,17 @@ test.beforeEach(async ({ page }) => {
           sessionStorage.removeItem("test-demo");
         }
         if (name === "save-adjustments" && state.model) {
-          const { mappings, archivedParents, projectMappings } = JSON.parse(argument);
+          const { mappings, archivedParents, projectMappings, requestId } = JSON.parse(argument);
           (model as typeof model & { adjustments: unknown }).adjustments = { mappings, archivedParents, projectMappings };
           sessionStorage.setItem("test-saved-adjustments", JSON.stringify({ mappings, archivedParents, projectMappings }));
           state.message = "Project adjustments saved.";
+          acknowledgement = requestId;
         }
         if (name === "import-adjustments") sessionStorage.setItem("test-import-requested", "yes");
         send();
+        if (acknowledgement) window.dispatchEvent(new CustomEvent("todoist-adjustments-result", {
+          detail: { requestId: acknowledgement, error: null },
+        }));
       },
       getSettings: () => JSON.stringify(state.preferences),
       saveSettings: (json: string) => {
@@ -864,7 +869,8 @@ test("Android uses desktop Plotly cards and keeps actual/forecast colors togethe
     expect(new Set(group.map((trace) => trace.marker.color)).size).toBe(1);
     expect(group).toHaveLength(3);
   }
-  expect(traces[0].y).toHaveLength(7);
+  await expect(page.getByRole("combobox", { name: "Range", exact: true })).toHaveValue("12");
+  expect(traces[0].y).toEqual([30, 34, 40, 38, 42, 41, 45, 45]);
   expect(traces[1].y[1]).toBe(40);
   expect(traces[2].y[0]).toBe(3);
   await expect(page.getByText(/undone completions this week|SAVED ON THIS DEVICE/)).toHaveCount(0);
@@ -943,11 +949,13 @@ test("first sync explains the current stage and can be cancelled", async ({ page
   const status = page.getByRole("status");
   await expect(status).toContainText("Syncing with Todoist");
   await expect(status).toContainText("Loading active tasks · 200 loaded");
+  await expect(status.getByRole("progressbar")).not.toHaveAttribute("value");
   await expect(status).toContainText("History is saved periodically");
   await expect(page.getByRole("button", { name: "Cancel sync" })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("todoist-state", {
-    detail: { model: null, demo: false, syncing: true, message: "History 4/43 · 2024-02-01 to 2024-03-01 · ~5 min remaining" },
+    detail: { model: null, demo: false, syncing: true, historyFraction: 3 / 43, message: "History 4/43 · 2024-02-01 to 2024-03-01 · ~5 min remaining" },
   })));
+  await expect(status.getByRole("progressbar", { name: "History downloaded" })).toHaveJSProperty("value", 3 / 43);
   await expect(status).toContainText("History 4/43 · 2024-02-01 to 2024-03-01 · ~5 min remaining");
 });
 
@@ -955,6 +963,7 @@ test("all history is selectable without changing the current week", async ({ pag
   await page.evaluate(() => window.dispatchEvent(new Event("test-long-history")));
   const chart = page.locator(".js-plotly-plot").first();
   await expect(chart).toBeVisible({ timeout: 30000 });
+  await page.getByLabel("Range").selectOption("8");
   await expect(page.getByRole("button", { name: "Historic", exact: true })).toHaveCount(0);
   await page.getByLabel("Range").selectOption("0");
   await expect(page.getByRole("button", { name: "Historic", exact: true })).toHaveCount(2);
@@ -970,6 +979,7 @@ test("all history is selectable without changing the current week", async ({ pag
 });
 
 test("mobile exposes desktop plots with calendar-accurate totals and respects partial coverage", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-02T12:00:00Z"));
   await page.evaluate(() => window.dispatchEvent(new Event("test-analysis")));
   for (const title of ["Weekly Completion Trend", "Task Lifespans: Time to Completion", "Project Hierarchy", "Heatmap of Events by Day and Hour", "Events Over Time", "Active Tasks by Priority"]) {
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
@@ -979,7 +989,7 @@ test("mobile exposes desktop plots with calendar-accurate totals and respects pa
   await section("Events Over Time").scrollIntoViewIfNeeded();
   const events = section("Events Over Time").locator(".js-plotly-plot");
   await expect(events).toBeVisible({ timeout: 30000 });
-  await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { y: number[] }[] }).data[0].y[0])).toBe(7);
+  await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { text: string[] }[] }).data[0].text[0])).toBe("2.05");
   for (const size of [{ width: 412, height: 915 }, { width: 915, height: 412 }]) {
     await page.setViewportSize(size);
     await section("Events Over Time").scrollIntoViewIfNeeded();
@@ -1010,12 +1020,110 @@ test("mobile exposes desktop plots with calendar-accurate totals and respects pa
   await page.evaluate(() => window.dispatchEvent(new Event("test-history-gap")));
   await expect(page.getByText("History is incomplete; earlier periods may change or be omitted as sync continues.")).toBeVisible();
   await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { x: string[]; y: number[] }[] }).data[0].x[0])).toBe("2026-10-12");
-  await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { x: string[]; y: number[] }[] }).data[0].y[0])).toBe(7);
+  await expect.poll(() => events.evaluate((node) => {
+    const trace = (node as HTMLElement & { data: { text: string[]; y: number[] }[] }).data[0];
+    return { label: trace.text[0], logCoordinate: trace.y[0].toFixed(2) };
+  })).toEqual({ label: "2.05", logCoordinate: "3.05" });
   await expect.poll(() => events.evaluate((node) => (node as HTMLElement & { data: { x: string[] }[] }).data[0].x.at(-1))).toBe("2026-10-20");
   await page.evaluate(() => window.dispatchEvent(new Event("test-history-stale")));
   await page.getByRole("combobox", { name: "Range", exact: true }).selectOption("4");
   await page.getByRole("combobox", { name: "Period", exact: true }).selectOption("month");
   await expect.poll(() => completed.evaluate((node) => (node as HTMLElement & { data: unknown[] }).data.length)).toBe(0);
+});
+
+test("Android guided grouping waits for its save result and reopens the saved selection", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Back to my data", exact: true }).click();
+  await page.evaluate(() => {
+    const bridge = window.Todoist;
+    if (!bridge) throw new Error("Missing Android bridge");
+    const original = bridge.command;
+    let pendingSave: string | null = null;
+    bridge.command = (name, argument) => {
+      if (name === "sync") {
+        window.dispatchEvent(new CustomEvent("todoist-state", {
+          detail: { syncing: true, message: "Syncing project metadata." },
+        }));
+      } else if (name === "save-adjustments") {
+        pendingSave = argument;
+        sessionStorage.setItem("test-pending-adjustments", argument);
+      } else original(name, argument);
+    };
+    window.addEventListener("test-complete-adjustments-save", (event) => {
+      if (!pendingSave) throw new Error("Missing pending adjustment save");
+      const error = (event as CustomEvent<string | null>).detail;
+      if (error) {
+        const { requestId } = JSON.parse(pendingSave);
+        window.dispatchEvent(new CustomEvent("todoist-adjustments-result", {
+          detail: { requestId, error },
+        }));
+      } else original("save-adjustments", pendingSave);
+      pendingSave = null;
+    });
+  });
+  await page.getByLabel("API token").fill("test-token");
+  await page.getByRole("button", { name: "Connect and sync" }).click();
+  const dialog = page.getByRole("dialog", { name: "Project mapping" });
+  await expect(page.getByText("Syncing project metadata.")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("test-grouping-account")));
+  await expect(dialog.getByRole("button", { name: "Skip setup" })).toBeVisible();
+  await dialog.getByRole("checkbox", { name: "Old · archived · ID two" }).check();
+  await dialog.getByRole("checkbox", { name: "Work", exact: true }).check();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByLabel("Go to project").selectOption("old");
+  await expect(dialog.getByRole("heading", { name: "Work / Reopened · ID old", exact: true })).toBeVisible();
+  await dialog.getByLabel("Group under").selectOption("two");
+  await dialog.getByRole("button", { name: "Save project mapping" }).click();
+  await expect(dialog.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  const pendingSave = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("test-pending-adjustments") ?? "null"));
+  await expect.poll(async () => (await pendingSave())?.requestId).toEqual(expect.any(String));
+  const first = await pendingSave();
+  expect(await page.evaluate(() => sessionStorage.getItem("test-saved-adjustments"))).toBeNull();
+  await page.evaluate((requestId) => {
+    window.dispatchEvent(new CustomEvent("todoist-state", { detail: { message: "Project adjustments saved." } }));
+    window.dispatchEvent(new CustomEvent("todoist-adjustments-result", {
+      detail: { requestId: `stale-${requestId}`, error: null },
+    }));
+    window.dispatchEvent(new Event("todoist-back"));
+  }, first.requestId);
+  await expect(dialog.getByRole("button", { name: "Saving…" })).toBeDisabled();
+
+  const failure = "Project adjustments are unavailable right now. Try again when the account is ready.";
+  await page.evaluate((error) => window.dispatchEvent(new CustomEvent("test-complete-adjustments-save", { detail: error })), failure);
+  await expect(dialog.getByRole("alert")).toHaveText(failure);
+  await expect(dialog.getByLabel("Group under")).toHaveValue("two");
+  await dialog.getByRole("button", { name: "Save project mapping" }).click();
+  await expect.poll(async () => (await pendingSave())?.requestId).not.toBe(first.requestId);
+  const retry = await pendingSave();
+  expect(retry).toEqual({ ...first, requestId: expect.any(String) });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("test-complete-adjustments-save", { detail: null })));
+  await expect(dialog).toHaveCount(0);
+  const saved = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("test-saved-adjustments") ?? "{}"));
+  const stored = {
+    mappings: { Old: "Work", Missing: "Gone", Conflict: "Other" },
+    archivedParents: ["Legacy", "Conflict"],
+    projectMappings: {
+      two: { targetId: "two", targetName: "Old" },
+      work: { targetId: "work", targetName: "Work" },
+      old: { targetId: "two", targetName: "Old" },
+    },
+  };
+  expect(await saved()).toEqual(stored);
+
+  await page.getByRole("button", { name: "Control Panel", exact: true }).click();
+  await page.getByRole("region", { name: "Project grouping" }).getByRole("button", { name: "Guided setup" }).click();
+  const setup = page.getByRole("region", { name: "Project mapping setup" });
+  await expect(setup.getByRole("checkbox", { name: "Old · archived · ID two" })).toBeChecked();
+  await setup.getByRole("button", { name: "Continue" }).click();
+  await setup.getByLabel("Go to project").selectOption("old");
+  await expect(setup.getByLabel("Group under")).toHaveValue("two");
+  await setup.getByLabel("Group under").selectOption("work");
+  await setup.getByRole("button", { name: "Skip project" }).click();
+  await setup.getByRole("button", { name: "Save project mapping" }).click();
+  await expect(setup).toHaveCount(0);
+  expect(await pendingSave()).toEqual(retry);
+  expect(await saved()).toEqual(stored);
 });
 
 test("project groupings can be edited, promoted, imported, and kept when names are missing", async ({ page }) => {
@@ -1249,6 +1357,7 @@ test("invalid stored grouping draft is ignored without overwriting it", async ({
 });
 
 test("project names do not collide with JavaScript properties or the aggregate", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-02T12:00:00Z"));
   await page.evaluate(() => window.dispatchEvent(new Event("test-special-names")));
   const section = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Completed tasks", exact: true }) });
   const chart = section.locator(".js-plotly-plot");
@@ -1262,6 +1371,23 @@ test("project names do not collide with JavaScript properties or the aggregate",
   expect((await traces()).find((trace) => trace.legendgroup === "project:All projects")?.y).toEqual([4, 0]);
   expect((await traces()).find((trace) => trace.legendgroup === "constructor")?.y).toEqual([2, 0]);
   expect((await traces()).find((trace) => trace.legendgroup === "__proto__")?.y).toEqual([1, 0]);
+});
+
+test("activity chart defaults to log scale and applies the smoothing control", async ({ page }) => {
+  await page.evaluate(() => window.dispatchEvent(new Event("test-analysis")));
+  const card = page.getByRole("region", { name: "Events Over Time" });
+  await card.scrollIntoViewIfNeeded();
+  const chart = card.locator(".js-plotly-plot");
+  await expect(chart).toBeVisible();
+  await expect(card.getByLabel("Log scale")).toBeChecked();
+  await page.setViewportSize({ width: 320, height: 780 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect((await card.getByLabel("Activity smoothing").boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await expect.poll(() => chart.evaluate((node) => (node as any).layout.yaxis.type)).toBe("log");
+  await card.getByLabel("Log scale").uncheck();
+  await card.getByLabel("Activity smoothing").fill("1");
+  await expect.poll(() => chart.evaluate((node) => (node as any).layout.yaxis.type)).toBe("linear");
+  await expect.poll(() => chart.evaluate((node) => (node as any).data.find((trace: any) => trace.name === "Added").y[0])).toBe(7);
 });
 
 
@@ -1326,4 +1452,41 @@ test("large timeline paginates and shows subtask parents", async ({ page }) => {
   await expect(details.getByRole("list", { name: "Project activity by day" }).locator("li")).toHaveCount(30);
   await details.getByRole("button", { name: "Show more activity" }).click();
   await expect(details.getByRole("list", { name: "Project activity by day" }).locator("li")).toHaveCount(60);
+});
+
+test("the same daily activity produces matching interactive trends on Android and desktop", async ({ page }) => {
+  await page.evaluate(() => window.dispatchEvent(new Event("test-analysis")));
+  const card = page.getByRole("region", { name: "Events Over Time" });
+  const chart = card.locator(".js-plotly-plot");
+  const traces = () => chart.evaluate(node => (node as HTMLElement & {
+    data: { name: string; customdata: number[]; y: number[]; text: string[] }[]
+  }).data.map(({ name, customdata, y, text }) => ({ name, customdata, y, text })));
+  async function compareLines() {
+    await card.scrollIntoViewIfNeeded();
+    await expect(chart).toBeVisible();
+    await expect.poll(async () => (await traces()).map(t => t.name)).toEqual(["Added", "Completion actions"]);
+    await card.getByRole("button", { name: "Updated", exact: true }).click();
+    await expect.poll(async () => (await traces()).length).toBe(3);
+    await card.getByRole("button", { name: "Completion actions", exact: true }).click();
+    await card.getByRole("button", { name: "Updated", exact: true }).click();
+    await expect(card.getByRole("button", { name: "Added", exact: true })).toBeDisabled();
+    await card.getByLabel("Activity smoothing").fill("8");
+    await expect.poll(async () => (await traces())[0].text[0]).toBe("1.82");
+    return traces();
+  }
+  const mobile = await compareLines();
+  const x = Array.from({ length: 34 }, (_, i) => new Date(Date.UTC(2026, 8, 30 + i)).toISOString().slice(0, 10));
+  const series = (name: string, counts: Record<number, number>) => ({
+    name, x, type: "scatter", customdata: x.map((_, i) => counts[i] ?? 0)
+  });
+  await page.route("**/api/**", route => route.fulfill({ json: { configured: true, valid: true, status: "ok", services: [] } }));
+  await page.route("**/api/dashboard/home?**", route => route.fulfill({ json: {
+    sync: { state: "idle" }, range: { weeks: 12, beg: x[0], end: x.at(-1), granularity: "W" },
+    metrics: { items: [] }, badges: {}, figures: { eventsOverTime: { data: [
+      series("Added", { 0: 7, 12: 7 }), series("Completion actions", { 0: 2, 1: 4, 12: 1, 19: 1, 26: 1, 33: 3 }), series("Updated", {})
+    ] } }
+  } }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  expect(await compareLines()).toEqual(mobile);
 });

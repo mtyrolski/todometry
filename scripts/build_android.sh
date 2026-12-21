@@ -24,8 +24,26 @@ if [ -z "$android_sdk" ] && { [ "$mode" = preview ] || [ ! -f "$repo_root/androi
     echo 'Set ANDROID_HOME to an Android SDK with platforms;android-36 and build-tools;35.0.0 installed.' >&2
     exit 1
 fi
-if [ "$mode" = preview ]; then
-    signing_dir="${ANDROID_PREVIEW_SIGNING_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/todoist-assistant/signing/preview}"
+if [ "$mode" = bundle ] && [ "${ANDROID_REQUIRE_SIGNING:-0}" = 1 ]; then
+    for signing_var in ANDROID_SIGNING_STORE_FILE ANDROID_SIGNING_STORE_PASSWORD ANDROID_SIGNING_KEY_ALIAS ANDROID_SIGNING_KEY_PASSWORD; do
+        if [ -z "${!signing_var:-}" ]; then
+            echo "Release bundle requires $signing_var." >&2
+            exit 1
+        fi
+    done
+fi
+if [ "$mode" = preview ] && [ -z "${ANDROID_SIGNING_STORE_FILE:-}" ]; then
+    if [ -n "${ANDROID_SIGNING_STORE_PASSWORD:-}${ANDROID_SIGNING_KEY_ALIAS:-}${ANDROID_SIGNING_KEY_PASSWORD:-}" ]; then
+        echo 'Set all four ANDROID_SIGNING_* variables or none.' >&2
+        exit 1
+    fi
+    data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+    signing_dir="${ANDROID_PREVIEW_SIGNING_DIR:-$data_home/todometry/signing/preview}"
+    legacy_signing_dir="$data_home/todoist-assistant/signing/preview"
+    if [ -z "${ANDROID_PREVIEW_SIGNING_DIR:-}" ] && [ ! -e "$signing_dir/preview.keystore" ] && [ ! -e "$signing_dir/password" ] && { [ -e "$legacy_signing_dir/preview.keystore" ] || [ -e "$legacy_signing_dir/password" ]; }; then
+        signing_dir="$legacy_signing_dir"
+        echo "Using existing Preview signing files in $signing_dir."
+    fi
     mkdir -p "$signing_dir"
     signing_dir="$(cd -- "$signing_dir" && pwd)"
     chmod 700 "$signing_dir"
@@ -63,6 +81,8 @@ if [ "$mode" != debug ]; then
 fi
 if [ "$mode" = preview ]; then
     "$android_sdk/build-tools/35.0.0/apksigner" verify "$repo_root/dist/android/$output"
-    echo "Keep a private backup of $signing_dir to sign future Preview updates."
+    if [ -n "${signing_dir:-}" ]; then
+        echo "Keep a private backup of $signing_dir to sign future Preview updates."
+    fi
 fi
 echo "Built: $repo_root/dist/android/$output"

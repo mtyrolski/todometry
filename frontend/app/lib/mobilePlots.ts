@@ -18,17 +18,13 @@ export type MobilePlotData = {
     name: string;
     parentId: string;
     rootName: string;
-    color: string;
     archived: boolean;
     previousNames?: string[];
     metadataKnown?: boolean;
     createdAt: string;
-    lastEventAt: string;
-    updatedAt?: string;
     createdAtSource?: "metadata" | "activity" | "unknown";
     archivedAt: string;
     weeklyCounts: Record<string, number>;
-    openTasks?: number;
     dailyCompletions?: { date: string; count: number }[];
     dailyEvents?: { date: string; count: number }[];
   }[];
@@ -181,13 +177,84 @@ export function heatmapFigure(model: MobileModel, range: number): PlotlyFigure {
     }
   }
   if (!total) return empty("No activity in this range.");
+  const palette = ["#0d1b2a", "#1b263b", "#2d4f7c", "#415a77", "#778da9", "#a8dadc",
+    "#f1faee", "#ffeaa7", "#fdcb6e", "#e17055", "#d63031"];
   return {
-    data: [{ type: "heatmap", z, x: Array.from({ length: 24 }, (_, i) => i), y: weekdays, colorscale: [[0, "#0d1b2a"], [0.35, "#415a77"], [0.7, "#ffeaa7"], [1, "#d63031"]], showscale: false, hovertemplate: "%{y} %{x}:00<br>%{z} events<extra></extra>" }],
-    layout: { showlegend: false, xaxis: { title: "Hour", dtick: 4 }, yaxis: { autorange: "reversed" }, margin: { l: 48, r: 12, t: 20, b: 42 } },
+    data: [{
+      type: "heatmap", z, x: Array.from({ length: 24 }, (_, i) => i), y: weekdays,
+      zmin: 0, zmax: percentile(z.flat().filter(count => count > 0), 0.95),
+      colorscale: palette.map((color, i) => [i / 10, color]), showscale: false,
+      customdata: z.map(row => row.map(count => count / total)),
+      hovertemplate: "%{y} %{x}:00<br>%{z} events · %{customdata:.1%}<extra></extra>"
+    }],
+    layout: { showlegend: false, xaxis: { title: "Hour", dtick: 4 }, margin: { l: 48, r: 12, t: 20, b: 42 } },
   };
 }
 
-export function eventsFigure(model: MobileModel, range: number): PlotlyFigure {
+function smoothingDays(days: number) {
+  return Math.max(1, Math.min(30, Math.floor(days) || 1));
+}
+
+// Plotly cannot place zero on a log axis. Shift coordinates by one, keeping
+// labels, hover values and the original daily counts in event units.
+export function activityFigure(figure: PlotlyFigure, days: number, logarithmic: boolean, offset = 0): PlotlyFigure {
+  // A centered Gaussian keeps isolated peaks on the day they happened.
+  // Truncate at three standard deviations and normalize at both boundaries.
+  const span = smoothingDays(days);
+  const radius = span === 1 ? 0 : span;
+  const weights = Array.from({ length: radius + 1 }, (_, d) => Math.exp(-4.5 * (d / span) ** 2));
+  let peak = 0;
+  const colors: Record<string, string> = {
+    Added: "#55d9ac", "Completion actions": "#82aaff", Updated: "#ffad61",
+    "Undone completions": "#f4d367", Deleted: "#ff667e", Rescheduled: "#c199ff"
+  };
+  const data = figure.data.map((item) => {
+    const trace = item as Record<string, unknown>;
+    if (!Array.isArray(trace.customdata)) return trace;
+    const raw = trace.customdata as number[];
+    const y: number[] = [];
+    const text: string[] = [];
+    for (let i = offset; i < raw.length; i++) {
+      let weighted = 0, weight = 0;
+      const end = Math.min(raw.length - 1, i + radius);
+      for (let j = Math.max(0, i - radius); j <= end; j++) {
+        const w = weights[Math.abs(j - i)];
+        weighted += w * raw[j];
+        weight += w;
+      }
+      const average = weighted / weight;
+      peak = Math.max(peak, average);
+      y.push(logarithmic ? average + 1 : average);
+      text.push(Number(average.toFixed(2)).toString());
+    }
+    return {
+      ...trace, y, text,
+      ...(offset && Array.isArray(trace.x) ? { x: trace.x.slice(offset), customdata: raw.slice(offset) } : {}),
+      mode: y.length === 1 ? "lines+markers" : "lines",
+      fill: "none",
+      line: { ...trace.line as object, color: colors[String(trace.name)] ?? "#a5b4cb", width: 2.4 },
+      hovertemplate: `<b>${String(trace.name)}</b> · %{customdata} events` +
+        (span > 1 ? "<br>Trend: %{text} per day" : "") + "<extra></extra>"
+    };
+  });
+  const ticks = peak < 3 ? [0, 0.25, 0.5, 1, 2, 3] : [0, 1, 2, 5];
+  for (let n = 10; Number.isFinite(n) && n <= peak * 1.2; n *= 10) ticks.push(n, 2 * n, 5 * n);
+  const axis = logarithmic ? {
+    type: "log", tickmode: "array", tickvals: ticks.map((n) => n + 1), ticktext: ticks.map(String),
+    // Plotly scales to the traces actually displayed, including after a filter change.
+    autorange: true, autorangeoptions: { minallowed: 0 }
+  } : { type: "linear", rangemode: "tozero", autorange: true };
+  return {
+    ...figure, data,
+    layout: {
+      ...figure.layout, showlegend: false, hovermode: "x unified", margin: { t: 12 },
+      xaxis: { ...figure.layout?.xaxis as object, title: undefined, showgrid: false },
+      yaxis: { ...figure.layout?.yaxis as object, title: "Events per day", showgrid: true, gridcolor: "rgba(255,255,255,.09)", ...axis },
+    }
+  };
+}
+
+export function eventsFigure(model: MobileModel, range: number, window = 7, logarithmic = true): PlotlyFigure {
   const coverage = confirmedStart(model);
   const daily = (model.plotData?.dailyActivity ?? []).filter((day) => !coverage || day.date >= coverage).sort((a, b) => a.date.localeCompare(b.date));
   if (!daily.length) return empty("No activity recorded yet.");
@@ -196,21 +263,20 @@ export function eventsFigure(model: MobileModel, range: number): PlotlyFigure {
   const byDate = new Map(daily.map((day) => [day.date, day.counts]));
   const x: string[] = [];
   const values = eventTypes.map(() => [] as number[]);
-  const buffers = eventTypes.map(() => [] as number[]);
-  for (let cursor = Math.max(time(daily[0].date), time(start) - 6 * DAY); cursor <= time(end); cursor += DAY) {
+  const warmup = window <= 1 ? 0 : smoothingDays(window);
+  for (let cursor = Math.max(time(daily[0].date), time(start) - warmup * DAY); cursor <= time(end); cursor += DAY) {
     const date = dayString(cursor), counts = byDate.get(date);
     eventTypes.forEach(([type], i) => {
-      buffers[i].push(counts?.[type] ?? 0);
-      if (buffers[i].length > 7) buffers[i].shift();
-      if (date >= start) values[i].push(buffers[i].reduce((sum, value) => sum + value, 0) / buffers[i].length);
+      values[i].push(counts?.[type] ?? 0);
     });
-    if (date >= start) x.push(date);
+    x.push(date);
   }
-  if (!x.length) return empty("No activity in this range.");
-  return {
-    data: eventTypes.map(([, label, color], i) => line(label, color, x, values[i], { mode: "lines", stackgroup: "activity", hovertemplate: `${label}<br>%{x}: %{y:.1f} events/day<extra></extra>` })),
-    layout: { showlegend: false, xaxis: { type: "date" }, yaxis: { title: "Events per day", rangemode: "tozero" } },
-  };
+  const offset = x.findIndex((date) => date >= start);
+  if (offset < 0) return empty("No activity in this range.");
+  return activityFigure({
+    data: eventTypes.map(([, label, color], i) => line(label, color, x, values[i], { mode: "lines", customdata: values[i] })),
+    layout: { showlegend: false, xaxis: { type: "date" }, yaxis: { title: "Events per day" } },
+  }, window, logarithmic, offset);
 }
 
 export function taskCountsFigure(model: MobileModel, range: number): PlotlyFigure {
@@ -222,7 +288,9 @@ export function taskCountsFigure(model: MobileModel, range: number): PlotlyFigur
   const ticks = [0, 10, 50, 100, 250, 500, 1000, 1500, 2000, 2500, 3000].filter((value) => value <= maximum * 1.2);
   return {
     data: series.map(([key, name, color]) => line(name, color, rows.map((row) => row.date), rows.map((row) => Math.sqrt(Math.max(0, row[key]))), {
-      mode: "lines", customdata: rows.map((row) => row[key]), hovertemplate: `${name}<br>%{x}: %{customdata} tasks<extra></extra>`,
+      mode: rows.length === 1 ? "markers" : "lines",
+      line: { color, width: 2.5, shape: "spline", smoothing: 0.7 },
+      customdata: rows.map((row) => row[key]), hovertemplate: `${name}<br>%{x}: %{customdata} tasks<extra></extra>`,
     })),
     layout: { showlegend: false, xaxis: { type: "date" }, yaxis: { title: "Active tasks (softened scale)", rangemode: "tozero", tickvals: ticks.map(Math.sqrt), ticktext: ticks.map(String) } },
   };
@@ -280,7 +348,18 @@ export function hierarchyFigure(model: MobileModel, range: number): PlotlyFigure
     values.push(own.get(project.id) ?? 0);
     colors.push(projectColor(model, project.rootName));
   }
-  return { data: [{ type: "sunburst", ids, labels, parents, values, branchvalues: "remainder", maxdepth: 2, textinfo: "label", insidetextorientation: "horizontal", marker: { colors }, hovertemplate: "%{label}<br>%{value} completions<extra></extra>" }], layout: { showlegend: false, uniformtext: { minsize: 10, mode: "hide" }, margin: { l: 8, r: 8, t: 12, b: 12 } } };
+  // Aggregate each project's own count up the acyclic display tree once.
+  // This includes child tasks in parent tooltips, as on desktop.
+  const positions = new Map(ids.map((id, i) => [id, i]));
+  const totals = values.slice();
+  for (let i = 0; i < ids.length; i++) {
+    let parent = positions.get(parents[i]);
+    while (parent !== undefined) {
+      totals[parent] += values[i];
+      parent = positions.get(parents[parent]);
+    }
+  }
+  return { data: [{ type: "sunburst", ids, labels, parents, values: totals, branchvalues: "total", maxdepth: 2, textinfo: "label", insidetextorientation: "horizontal", marker: { colors }, hovertemplate: "%{label}<br>%{value} completions<extra></extra>" }], layout: { showlegend: false, uniformtext: { minsize: 10, mode: "hide" }, margin: { l: 8, r: 8, t: 12, b: 12 } } };
 }
 
 export function calendarCompletionFigure(

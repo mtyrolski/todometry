@@ -1,9 +1,8 @@
 "use client";
 
-import { readJson } from "./adminApi";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { DashboardHome, DashboardStatus, Granularity, Health } from "./dashboardData";
-import type { DashboardProgress } from "../components/ProgressSteps";
+import { readJson, requestJson } from "./adminApi";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ActivitySync, DashboardHome, DashboardStatus, Granularity, Health, HistoryCharts, HistoryRange } from "./dashboardData";
 import type { ProjectTimelineData } from "./projectTimeline";
 
 const DASHBOARD_RETRY_LIMIT = 300;
@@ -17,197 +16,201 @@ function isRetryableFetchError(message: string): boolean {
 
 export function useApiHealth(pollMs = 10_000) {
   const [health, setHealth] = useState<Health>(null);
-  const [loadingHealth, setLoadingHealth] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loadingHealth = !health && !error;
 
   useEffect(() => {
-    const fetchHealth = async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    async function fetchHealth() {
+      if (signal.aborted) return;
       try {
-        setLoadingHealth(true);
+        if (document.hidden) return;
+        const data = await requestJson<Health>("/api/health", { signal });
+        if (signal.aborted) return;
+        if (!data?.status) throw new Error("Missing health status");
+        setHealth((previous) => previous?.status === data.status && previous.version === data.version ? previous : data);
         setError(null);
-        const res = await fetch("/api/health");
-        if (!res.ok) throw new Error("API unavailable");
-        const data = await readJson<Health>(res);
-        setHealth(data);
       } catch {
+        if (signal.aborted) return;
+        setHealth(null);
         setError("Unable to connect to the API server. Please check that the backend is running.");
       } finally {
-        setLoadingHealth(false);
+        if (!signal.aborted && pollMs) timer = setTimeout(fetchHealth, pollMs);
       }
+    }
+    queueMicrotask(fetchHealth);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
     };
-
-    fetchHealth();
-    const interval = setInterval(fetchHealth, pollMs);
-    return () => clearInterval(interval);
   }, [pollMs]);
 
   return { health, loadingHealth, error };
 }
 
-export function useDashboardHome({
-  historyRange,
-  enabled = true
-}: {
-  historyRange?: { beg: string; end: string };
-  enabled?: boolean;
-} = {}) {
-  const [granularity, setGranularity] = useState<Granularity>("W");
-  const [weeks, setWeeks] = useState(12);
-  const { beg, end } = historyRange ?? {};
-  const [refreshNonce, setRefreshNonce] = useState<number>(0);
-  const lastRefreshNonce = useRef<number>(0);
-  const [retryNonce, setRetryNonce] = useState<number>(0);
-  const retryAttempts = useRef<number>(0);
-  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [dashboard, setDashboard] = useState<DashboardHome | null>(null);
-  const lastDashboard = useRef<DashboardHome | null>(null);
-  const [loadingDashboard, setLoadingDashboard] = useState(false);
-  const [dashboardError, setDashboardError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<DashboardProgress | null>(null);
-  const [retrying, setRetrying] = useState(false);
+type HistoryRead = {
+  request: string;
+  history: HistoryCharts | null;
+  error?: string;
+};
+
+function historyForRange(history: HistoryCharts | null | undefined, beg: string, end: string) {
+  return history?.range.beg === beg && history.range.end === end ? history : null;
+}
+
+export function useHistoryCharts({ beg, end }: HistoryRange, lastSyncedAt: string | null) {
+  const request = `${beg}:${end}:${lastSyncedAt ?? ""}`;
+  const [read, setRead] = useState<HistoryRead | null>(null);
 
   useEffect(() => {
-    if (!enabled) {
-      setLoadingDashboard(false);
-      setDashboardError(null);
-      setRetrying(false);
-      if (retryTimer.current) {
-        clearTimeout(retryTimer.current);
-        retryTimer.current = null;
-      }
-      return;
-    }
     const controller = new AbortController();
+    const { signal } = controller;
     const load = async () => {
+      const fallback = "Could not load saved activity";
       try {
-        setLoadingDashboard(true);
-        setDashboardError(null);
-        const shouldRefresh = refreshNonce !== lastRefreshNonce.current;
-        lastRefreshNonce.current = refreshNonce;
-        const qs = new URLSearchParams({ granularity, refresh: shouldRefresh ? "true" : "false" });
-        if (beg || (!shouldRefresh && lastDashboard.current)) qs.set("cached_only", "true");
-        if (beg && end) {
-          qs.set("beg", beg);
-          qs.set("end", end);
-        } else {
-          qs.set("weeks", String(weeks));
-        }
-        const res = await fetch(`/api/dashboard/home?${qs.toString()}`, { signal: controller.signal });
-        const payload = await readJson<DashboardHome>(res);
-        if (controller.signal.aborted) return;
-        if (!res.ok || payload.error) {
-          const detail = payload.error ?? (payload as unknown as { detail?: string })?.detail;
-          throw new Error(detail ?? `Failed to load dashboard (${res.status})`);
-        }
-        lastDashboard.current = payload;
-        setDashboard(payload);
-        setRetrying(false);
-        retryAttempts.current = 0;
-        if (retryTimer.current) {
-          clearTimeout(retryTimer.current);
-          retryTimer.current = null;
-        }
-      } catch (e) {
-        if (controller.signal.aborted) return;
-        const message = e instanceof Error ? e.message : "Failed to load dashboard";
-        if (!beg && !lastDashboard.current && isRetryableFetchError(message) && retryAttempts.current < DASHBOARD_RETRY_LIMIT) {
-          retryAttempts.current += 1;
-          setRetrying(true);
-          setDashboardError("Dashboard API is starting. Retrying shortly...");
-          if (retryTimer.current) {
-            clearTimeout(retryTimer.current);
-          }
-          retryTimer.current = setTimeout(() => {
-            setRetryNonce((value) => value + 1);
-          }, DASHBOARD_RETRY_DELAY_MS);
-          return;
-        }
-        setRetrying(false);
-        setDashboardError(lastDashboard.current ? `${message}. Showing the last loaded view.` : message);
-      } finally {
-        if (!controller.signal.aborted) setLoadingDashboard(false);
+        const query = new URLSearchParams({ beg, end });
+        const payload = await requestJson<HistoryCharts>(`/api/dashboard/history?${query}`, { signal, cache: "no-store" }, fallback);
+        if (!payload?.range || !historyForRange(payload, beg, end) || !payload.figures) throw new Error(fallback);
+        if (!signal.aborted) setRead({ request, history: payload });
+      } catch (error) {
+        if (signal.aborted) return;
+        const message = error instanceof Error ? error.message : fallback;
+        setRead((previous) => ({
+          request,
+          history: historyForRange(previous?.history, beg, end),
+          error: /invalid json response/i.test(message) ? fallback : message
+        }));
       }
     };
     queueMicrotask(() => {
-      if (!controller.signal.aborted) void load();
+      if (!signal.aborted) void load();
     });
-    return () => {
-      controller.abort();
-      if (retryTimer.current) {
-        clearTimeout(retryTimer.current);
-        retryTimer.current = null;
-      }
-    };
-  }, [enabled, granularity, weeks, historyRange, beg, end, refreshNonce, retryNonce]);
+    return () => controller.abort();
+  }, [beg, end, request]);
+
+  const history = historyForRange(read?.history, beg, end);
+  const loading = read?.request !== request;
+  const error = loading ? null : read?.error ?? null;
+  return {
+    history,
+    loading,
+    error: error && history ? `${error.replace(/\.$/, "")}. Showing the last loaded view.` : error
+  };
+}
+
+export function useDashboardHome({ enabled = true }: { enabled?: boolean } = {}) {
+  const [granularity, setGranularity] = useState<Granularity>("W");
+  const [weeks, setWeeks] = useState(12);
+  const [dashboard, setDashboard] = useState<DashboardHome | null>(null);
+  const latestDashboard = useRef<DashboardHome | null>(null);
+  const [loadingDashboard, setLoadingDashboard] = useState(false);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const syncFinished = useCallback((sync: ActivitySync) => {
+    // Keep the last loaded snapshot until its replacement arrives. Its running
+    // state enables retries for this read even after the job itself has ended.
+    setDashboard((current) => current && { ...current, sync });
+    setRevision((value) => value + 1);
+  }, []);
+  const [retrying, setRetrying] = useState(false);
+  const refreshing = starting || dashboard?.sync?.state === "running";
+
+  async function startSync() {
+    if (refreshing || loadingDashboard || retrying || !dashboard) return;
+    setStarting(true);
+    setDashboardError(null);
+    const fallback = "Could not start sync. Try again.";
+    try {
+      const { sync } = await requestJson<{ sync: ActivitySync }>(
+        "/api/activity/sync?dashboard=true", { method: "POST" }, fallback
+      );
+      if (!sync?.state) throw new Error(fallback);
+      latestDashboard.current = { ...dashboard, sync };
+      setDashboard(latestDashboard.current);
+      if (sync.state !== "running") syncFinished(sync);
+    } catch (error) {
+      setDashboardError(error instanceof Error ? error.message : fallback);
+    } finally {
+      setStarting(false);
+    }
+  }
 
   useEffect(() => {
-    if (!enabled || beg || !dashboard?.refreshing || loadingDashboard || dashboardError) return;
-    const timer = setTimeout(() => setRetryNonce((value) => value + 1), 2000);
-    return () => clearTimeout(timer);
-  }, [enabled, beg, dashboard?.refreshing, loadingDashboard, dashboardError]);
-
-  const shouldPollProgress = enabled && !beg && !dashboard &&
-    (loadingDashboard || retrying || !dashboardError);
-
-  useEffect(() => {
-    if (!shouldPollProgress) {
-      setProgress(null);
+    setDashboardError(null);
+    setRetrying(false);
+    if (!enabled) {
+      setLoadingDashboard(false);
       return;
     }
     const controller = new AbortController();
-    let active = true;
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
 
-    const loadProgress = async () => {
+    const load = async () => {
+      if (signal.aborted) return;
+      const previous = latestDashboard.current;
+      let status = 0;
       try {
-        const res = await fetch("/api/dashboard/progress", { signal: controller.signal });
-        if (!res.ok) return;
-        const payload = await readJson<DashboardProgress>(res);
-        if (!active) return;
-        setProgress(payload);
-      } catch (e) {
-        if (e && typeof e === "object" && "name" in e && (e as { name?: string }).name === "AbortError") {
-          return;
+        setLoadingDashboard(true);
+        const qs = new URLSearchParams({ granularity, weeks: String(weeks) });
+        if (previous) qs.set("cached_only", "true");
+        const response = await fetch(`/api/dashboard/home?${qs}`, { signal });
+        status = response.status;
+        const payload = await readJson<DashboardHome & { detail?: string }>(response);
+        if (signal.aborted) return;
+        if (!response.ok || payload.error) {
+          throw new Error(payload.error ?? payload.detail ?? `Failed to load dashboard (${response.status})`);
         }
+        latestDashboard.current = payload;
+        setDashboard(payload);
+        setDashboardError(null);
+        setRetrying(false);
+        failures = 0;
+      } catch (e) {
+        if (signal.aborted) return;
+        const message = e instanceof Error ? e.message : "Failed to load dashboard";
+        const transient = isRetryableFetchError(message) || (previous !== null && status >= 500);
+        const canRetry = transient && failures < DASHBOARD_RETRY_LIMIT &&
+          (!previous || previous.sync?.state === "running");
+        if (canRetry) {
+          failures += 1;
+          timer = setTimeout(load, DASHBOARD_RETRY_DELAY_MS);
+        }
+        setRetrying(canRetry);
+        if (!previous && canRetry) {
+          setDashboardError("Dashboard API is starting. Retrying shortly...");
+        } else {
+          const displayMessage = /invalid json response/i.test(message) ? "Could not load dashboard data" : message;
+          setDashboardError(previous ? `${displayMessage}. Showing the last loaded view.` : displayMessage);
+        }
+      } finally {
+        if (!signal.aborted) setLoadingDashboard(false);
       }
     };
-
-    loadProgress();
-    const interval = setInterval(loadProgress, 700);
+    queueMicrotask(load);
     return () => {
-      active = false;
       controller.abort();
-      clearInterval(interval);
+      clearTimeout(timer);
     };
-  }, [shouldPollProgress]);
-
-  const progressDisplay = useMemo(() => {
-    if (progress?.active) return progress;
-    if (!shouldPollProgress) return null;
-    return {
-      active: true,
-      stage: null,
-      step: 1,
-      totalSteps: 3,
-      startedAt: null,
-      updatedAt: null,
-      detail: "Connecting to the API and preparing the dashboard...",
-      error: null
-    } satisfies DashboardProgress;
-  }, [progress, shouldPollProgress]);
-
-  const refresh = () => setRefreshNonce((value) => value + 1);
+  }, [enabled, granularity, weeks, revision]);
 
   return {
     dashboard,
     loadingDashboard,
     dashboardError,
-    progressDisplay,
+    startSync,
+    starting,
+    syncFinished,
+    refreshing,
     retrying,
     granularity,
     setGranularity,
     weeks,
-    setWeeks,
-    refresh
+    setWeeks
   };
 }
 
@@ -221,8 +224,7 @@ export function useDashboardStatus({ pollMs = 30_000 }: { pollMs?: number } = {}
     const load = async () => {
       try {
         setLoadingStatus(true);
-        const qs = new URLSearchParams({ refresh: statusRefreshNonce ? "true" : "false" });
-        const res = await fetch(`/api/dashboard/status?${qs.toString()}`, { signal: controller.signal });
+        const res = await fetch("/api/dashboard/status", { signal: controller.signal, cache: "no-store" });
         if (!res.ok) throw new Error("status");
         const payload = await readJson<DashboardStatus>(res);
         setStatus(payload);
@@ -239,13 +241,13 @@ export function useDashboardStatus({ pollMs = 30_000 }: { pollMs?: number } = {}
     return () => controller.abort();
   }, [statusRefreshNonce]);
 
-  const refreshStatus = () => setStatusRefreshNonce((value) => value + 1);
+  const refreshStatus = useCallback(() => setStatusRefreshNonce((value) => value + 1), []);
 
   useEffect(() => {
     if (!pollMs) return;
-    const interval = setInterval(() => setStatusRefreshNonce((value) => value + 1), pollMs);
+    const interval = setInterval(() => { if (!document.hidden) refreshStatus(); }, pollMs);
     return () => clearInterval(interval);
-  }, [pollMs]);
+  }, [pollMs, refreshStatus]);
 
   return { status, loadingStatus, refreshStatus };
 }
@@ -260,29 +262,24 @@ export function useSyncLabel(status: DashboardStatus | null) {
 
   const label = useMemo(() => {
     if (!status) return "Sync status unavailable";
-    const lastRefresh = status.apiCache.lastRefresh ?? status.activityCache?.mtime ?? null;
+    if (status.demoMode) return "Demo data";
+    const lastRefresh = status.lastActivitySync;
     if (!lastRefresh) {
-      return status.activityCache ? "Sync time unknown" : "Local cache missing";
+      return status.activityCache ? "Activity sync time unknown" : "No saved activity";
     }
     const lastMs = Date.parse(lastRefresh);
     if (Number.isNaN(lastMs)) return "Sync unknown";
     const diffMs = Math.max(0, syncClock - lastMs);
-    if (diffMs < 60_000) return "Synced just now";
+    if (diffMs < 60_000) return "Activity synced just now";
     const minutes = Math.floor(diffMs / 60_000);
-    if (minutes < 60) return `Synced ${minutes}m ago`;
+    if (minutes < 60) return `Activity synced ${minutes}m ago`;
     const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `Synced ${hours}h ago`;
+    if (hours < 24) return `Activity synced ${hours}h ago`;
     const days = Math.floor(hours / 24);
-    return `Synced ${days}d ago`;
+    return `Activity synced ${days}d ago`;
   }, [status, syncClock]);
 
-  const title = useMemo(() => {
-    if (!status) return undefined;
-    if (status.apiCache.lastRefresh) return status.apiCache.lastRefresh;
-    if (!status.activityCache) return "activity.joblib missing";
-    return status.activityCache.mtime ?? "sync time unavailable";
-  }, [status]);
-
+  const title = status?.lastActivitySync ? new Date(status.lastActivitySync).toLocaleString() : undefined;
   return { label, title };
 }
 

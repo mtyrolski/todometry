@@ -98,15 +98,15 @@ test("navigation and timeline survive rotation and process recreation", async ()
   await page.waitForFunction(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]'));
   await page.evaluate(() => {
     const input = document.querySelector('input[aria-label="Search tasks, projects or activity"]');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "release");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "gear");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await page.waitForFunction(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value === "release");
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value === "gear");
   await clickTab("Projects");
-  assert.equal(await page.evaluate(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value), "release");
+  assert.equal(await page.evaluate(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value), "gear");
   await clickTab("Activity");
   await clickTab("Projects");
-  assert.equal(await page.evaluate(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value), "release");
+  assert.equal(await page.evaluate(() => document.querySelector('input[aria-label="Search tasks, projects or activity"]').value), "gear");
   await clickTab("Overview");
   await page.evaluate(() => document.querySelector('[aria-label="Project Timeline"] button').click());
   await page.waitForFunction(() => document.querySelector('[data-project-id="product"]'));
@@ -291,14 +291,36 @@ test("bundled desktop charts and fonts work offline without saving demo account 
     .toBeGreaterThan(gesture.scroll + 10);
 });
 
+test("every overview chart renders demo data in the offline Android WebView", async () => {
+  for (const title of [
+    "Weekly Completion Trend", "Task Lifespans: Time to Completion", "Project Hierarchy",
+    "Completed tasks", "Cumulative completions", "Heatmap of Events by Day and Hour",
+    "Events Over Time", "Active Tasks by Priority",
+  ]) {
+    const card = page.locator("section.card").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    await card.scrollIntoViewIfNeeded();
+    const chart = card.locator(".js-plotly-plot");
+    await expect(chart, title).toBeVisible({ timeout: 30000 });
+    await expect.poll(() => chart.evaluate((node) => {
+      const traces = node.data || [];
+      return traces.some((trace) => {
+        // Horizontal bars put their numeric values on x; y contains labels.
+        const values = trace.orientation === "h" ? trace.x : trace.y;
+        return [values, trace.z, trace.values].filter(Array.isArray).flat(Infinity)
+          .some((value) => typeof value === "number" && Number.isFinite(value) && value > 0);
+      }) && Boolean(node.querySelector("svg"));
+    }), { message: `${title} should render positive demo values` }).toBe(true);
+  }
+});
+
 test("search results remain usable with the keyboard and survive rotation", async () => {
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   const search = page.getByRole("searchbox");
   const height = await page.evaluate(() => visualViewport.height);
   await search.click();
-  await search.fill("release");
+  await search.fill("gear");
   await expect(
-    page.getByText("Review the release checklist · 4", { exact: true }),
+    page.getByText("Pack the climbing gear · 1", { exact: true }),
   ).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => visualViewport.height))
@@ -334,7 +356,7 @@ test("search results remain usable with the keyboard and survive rotation", asyn
         if (candidate.isClosed() || /Execution context was destroyed|navigation/i.test(String(error))) return null;
         throw error;
       }
-    }, { timeout: 120000 }).toEqual({ search: "release", priority: "4", empty: true });
+    }, { timeout: 120000 }).toEqual({ search: "gear", priority: "4", empty: true });
   } catch (error) {
     const [rotation, window, keyboard] = await Promise.all([
       device.shell("settings get system user_rotation"),

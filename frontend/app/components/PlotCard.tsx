@@ -2,7 +2,7 @@
 
 import type { PlotParams } from "react-plotly.js";
 import { Plot } from "./Plot";
-import { useRef, type ReactNode } from "react";
+import { memo, useRef, type ReactNode } from "react";
 import { InfoTip } from "./InfoTip";
 
 export type PlotlyFigure = {
@@ -11,7 +11,7 @@ export type PlotlyFigure = {
   frames?: unknown[];
 };
 
-export function PlotCard({
+export const PlotCard = memo(function PlotCard({
   title,
   figure,
   help,
@@ -35,25 +35,36 @@ export function PlotCard({
   const numericHeight = typeof height === "number" ? height : undefined;
   const fillHeight = typeof height === "string" && !numericHeight;
   const viewport = useRef<Partial<Record<"xaxis" | "yaxis", {
+    type?: string;
     autorange: boolean;
     range?: unknown[];
   }>>>({});
 
-  function rememberViewport(changes: Record<string, unknown>) {
-    for (const axis of ["xaxis", "yaxis"] as const) {
-      if (changes[`${axis}.autorange`] === true) {
-        viewport.current[axis] = { autorange: true, range: undefined };
-        continue;
-      }
-      const range = changes[`${axis}.range`];
-      const start = changes[`${axis}.range[0]`];
-      const end = changes[`${axis}.range[1]`];
-      if (Array.isArray(range)) viewport.current[axis] = { autorange: false, range };
-      else if (start !== undefined && end !== undefined) {
-        viewport.current[axis] = { autorange: false, range: [start, end] };
+  // Strict Mode can purge Plotly between two initializations of the same
+  // component. Reattach to the live graph without depending on a later redraw.
+  const previousListener = useRef<((changes: Record<string, unknown>) => void) | null>(null);
+  const attachViewport: PlotParams["onInitialized"] = (_, element) => {
+    if (previousListener.current) element.removeListener("plotly_relayout", previousListener.current);
+    previousListener.current = rememberViewport;
+    element.on("plotly_relayout", rememberViewport);
+
+    function rememberViewport(changes: Record<string, unknown>) {
+      for (const axis of ["xaxis", "yaxis"] as const) {
+        const type = element.layout[axis]?.type;
+        if (changes[`${axis}.autorange`] === true) {
+          viewport.current[axis] = { type, autorange: true, range: undefined };
+          continue;
+        }
+        const range = changes[`${axis}.range`];
+        const start = changes[`${axis}.range[0]`];
+        const end = changes[`${axis}.range[1]`];
+        if (Array.isArray(range)) viewport.current[axis] = { type, autorange: false, range };
+        else if (start !== undefined && end !== undefined) {
+          viewport.current[axis] = { type, autorange: false, range: [start, end] };
+        }
       }
     }
-  }
+  };
 
   return (
     <section
@@ -78,7 +89,7 @@ export function PlotCard({
         ) : (
           <Plot
             data={figure.data as PlotParams["data"]}
-            onRelayout={persistViewport ? rememberViewport : undefined}
+            onInitialized={persistViewport ? attachViewport : undefined}
             layout={(() => {
               const { title: _title, height: _height, ...baseLayout } = figure.layout ?? {};
               const layoutRecord = baseLayout as Record<string, unknown>;
@@ -89,7 +100,7 @@ export function PlotCard({
                 ...(layoutRecord.xaxis as Record<string, unknown>), ...viewport.current.xaxis
               };
               const yaxis: Record<string, unknown> = {
-                ...(layoutRecord.yaxis as Record<string, unknown>), ...viewport.current.yaxis
+                ...(layoutRecord.yaxis as Record<string, unknown>), ...(viewport.current.yaxis?.type === (layoutRecord.yaxis as { type?: string })?.type ? viewport.current.yaxis : {})
               };
               const legend = (layoutRecord.legend ?? {}) as Record<string, unknown>;
 
@@ -128,7 +139,7 @@ export function PlotCard({
                 margin: {
                   l: Math.max(compact ? 32 : 56, toNumber(margin.l, compact ? 32 : 56)),
                   r: Math.max(compact ? 12 : 24, toNumber(margin.r, compact ? 12 : 24)),
-                  t: Math.max(compact ? (legendContent ? 12 : 48) : 76, toNumber(margin.t, compact ? (legendContent ? 12 : 48) : 76)),
+                  t: Math.max(legendContent ? 12 : compact ? 48 : 76, toNumber(margin.t, 0)),
                   b: Math.max(compact ? 36 : 58, toNumber(margin.b, compact ? 36 : 58))
                 },
                 xaxis: withTitleStandoff(compact ? { showgrid: false, ...xaxis, ...(Array.isArray(xaxis.categoryarray) ? { tickangle: 0 } : {}) } : xaxis, 18),
@@ -153,4 +164,4 @@ export function PlotCard({
       </div>
     </section>
   );
-}
+});
