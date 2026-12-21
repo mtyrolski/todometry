@@ -37,7 +37,13 @@ if [ "$mode" = preview ] && [ -z "${ANDROID_SIGNING_STORE_FILE:-}" ]; then
         echo 'Set all four ANDROID_SIGNING_* variables or none.' >&2
         exit 1
     fi
-    signing_dir="${ANDROID_PREVIEW_SIGNING_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/todoist-assistant/signing/preview}"
+    data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+    signing_dir="${ANDROID_PREVIEW_SIGNING_DIR:-$data_home/todometry/signing/preview}"
+    legacy_signing_dir="$data_home/todoist-assistant/signing/preview"
+    if [ -z "${ANDROID_PREVIEW_SIGNING_DIR:-}" ] && [ ! -e "$signing_dir/preview.keystore" ] && [ ! -e "$signing_dir/password" ] && { [ -e "$legacy_signing_dir/preview.keystore" ] || [ -e "$legacy_signing_dir/password" ]; }; then
+        signing_dir="$legacy_signing_dir"
+        echo "Using existing Preview signing files in $signing_dir."
+    fi
     mkdir -p "$signing_dir"
     signing_dir="$(cd -- "$signing_dir" && pwd)"
     chmod 700 "$signing_dir"
